@@ -245,14 +245,27 @@ addEventListener('online',ping);addEventListener('offline',ping);
 /* الدخول والحساب */
 function showAuth(which){$('loginCard').style.display=which==='login'?'':'none';
   $('registerCard').style.display=which==='register'?'':'none';}
+/* خزنة الحساب على الجهاز: الحساب يفضل موجود بعد أي تحديث للسيرفر من غير دفع.
+   بنحفظ اسم المستخدم وكلمة المرور على جهاز صاحب الحساب بس، ولو السيرفر اتصفّر
+   السيستم بيرجع يعمل نفس الحساب لوحده ويدخّله من غير ما يطلب إنشاء حساب تاني. */
+const VAULT='mes-account-vault';
+function saveVault(username,password){try{localStorage.setItem(VAULT,JSON.stringify({username,password}));}catch{}}
+function readVault(){try{return JSON.parse(localStorage.getItem(VAULT)||'null');}catch{return null;}}
+async function restoreAccount(){const v=readVault();if(!v||!v.username||!v.password)return false;
+  try{me=await post('/api/login',{username:v.username,password:v.password});}
+  catch{try{me=await post('/api/register',{username:v.username,password:v.password,confirmPassword:v.password});}
+    catch{return false;}}
+  enter();return true;}
 $('loginForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
-  try{me=await post('/api/login',{username:f.get('username'),password:f.get('password')});enter();}
+  try{me=await post('/api/login',{username:f.get('username'),password:f.get('password')});
+    saveVault(f.get('username'),f.get('password'));enter();}
   catch(err){$('loginMsg').textContent=err.message;}};
 $('registerForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   if(f.get('password')!==f.get('confirmPassword')){$('registerMsg').textContent='كلمة المرور وتأكيدها مش متطابقين';return;}
-  try{me=await post('/api/register',{username:f.get('username'),password:f.get('password'),confirmPassword:f.get('confirmPassword')});enter();}
+  try{me=await post('/api/register',{username:f.get('username'),password:f.get('password'),confirmPassword:f.get('confirmPassword')});
+    saveVault(f.get('username'),f.get('password'));enter();}
   catch(err){$('registerMsg').textContent=err.message;}};
-async function logout(){try{await post('/api/logout',{});}catch{}
+async function logout(){try{await post('/api/logout',{});}catch{} try{localStorage.removeItem(VAULT);}catch{}
   me=null;state=null;clearInterval(chatTimer);
   $('appView').style.display='none';$('authView').style.display='';$('logoutBtn').style.display='none';$('who').textContent='';showAuth('login');}
 async function enter(){$('authView').style.display='none';$('appView').style.display='';
@@ -456,6 +469,6 @@ async function whDelta(id,d){await api('/api/warehouse/'+id,{method:'PUT',body:J
 async function whDel(id){if(confirm('تمسح الصنف؟')){await api('/api/warehouse/'+id,{method:'DELETE'});refreshAll();}}
 
 /* جلسة محفوظة: لو الكوكي لسه صالحة ادخل على طول */
-api('/api/me').then(u=>{me=u;enter();}).catch(()=>{});
+api('/api/me').then(u=>{me=u;enter();}).catch(()=>restoreAccount());
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>
