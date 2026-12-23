@@ -16,10 +16,13 @@
   button.secondary { background: #164e7e; color: #fff; }
   button.active { outline: 3px solid #fff; }
   label { display: block; margin: 10px 4px 2px; color: #e2e8f0; }
+  label.remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   #msg { min-height: 24px; font-weight: 700; }
   .error { color: #fca5a5; }
   .success { color: #86efac; }
   .drawing { padding: 8px 4px; border-bottom: 1px solid #164e7e; }
+  .account { display: flex; align-items: center; gap: 10px; background: #164e7e; color: #fff; width: min(420px, 90%); text-align: right; }
+  .avatar { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: #f5b301; color: #111; font-size: 20px; }
 </style>
 </head>
 <body>
@@ -32,24 +35,26 @@
     <button id="tabRegister" type="button" class="secondary" onclick="showRegister()">إنشاء حساب</button>
   </div>
 
-  <form id="loginForm" onsubmit="return login(event)">
+  <form id="loginForm" method="post" action="/api/login" autocomplete="on" onsubmit="return login(event)">
     <h2>تسجيل الدخول</h2>
+    <div id="rememberedAccounts"></div>
     <label for="loginUsername">الإيميل أو اسم المستخدم</label>
-    <input id="loginUsername" autocomplete="username" required>
+    <input id="loginUsername" name="username" type="text" autocomplete="username" autocapitalize="none" required>
     <label for="loginPassword">الباسورد</label>
-    <input id="loginPassword" type="password" autocomplete="current-password" required>
+    <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+    <label class="remember"><input id="rememberMe" name="remember" type="checkbox" checked> تذكّرني على هذا الجهاز</label>
     <div><button type="submit">دخول</button></div>
     <p>ما عندكش حساب؟ <button type="button" class="secondary" onclick="showRegister()">إنشاء حساب</button></p>
   </form>
 
-  <form id="registerForm" style="display:none" onsubmit="return register(event)">
+  <form id="registerForm" method="post" action="/api/register" autocomplete="on" style="display:none" onsubmit="return register(event)">
     <h2>إنشاء حساب</h2>
     <label for="registerUsername">الإيميل أو اسم المستخدم</label>
-    <input id="registerUsername" autocomplete="username" required>
+    <input id="registerUsername" name="username" type="text" autocomplete="username" autocapitalize="none" required>
     <label for="registerPassword">الباسورد</label>
-    <input id="registerPassword" type="password" autocomplete="new-password" required>
+    <input id="registerPassword" name="new-password" type="password" autocomplete="new-password" required>
     <label for="registerConfirm">تأكيد الباسورد</label>
-    <input id="registerConfirm" type="password" autocomplete="new-password" required>
+    <input id="registerConfirm" name="confirm-password" type="password" autocomplete="new-password" required>
     <div><button type="submit">إنشاء حساب</button></div>
     <p>عندك حساب؟ <button type="button" class="secondary" onclick="showLogin()">تسجيل الدخول</button></p>
   </form>
@@ -79,7 +84,7 @@
 </main>
 
 <script>
-let token = localStorage.token || '';
+let token = localStorage.token || sessionStorage.token || '';
 const $ = id => document.getElementById(id);
 
 function setMsg(text, ok) {
@@ -98,9 +103,56 @@ function showRegister() {
   $('tabLogin').className = 'secondary';
   $('tabRegister').className = 'active';
 }
+function rememberedAccounts() {
+  try { return JSON.parse(localStorage.rememberedAccounts || '[]'); } catch (e) { return []; }
+}
+function rememberAccount(username) {
+  const accounts = rememberedAccounts().filter(a => a.toLowerCase() !== username.toLowerCase());
+  accounts.unshift(username);
+  localStorage.rememberedAccounts = JSON.stringify(accounts.slice(0, 5));
+  localStorage.lastUsername = username;
+  renderRememberedAccounts();
+}
+function escapeHtml(text) {
+  return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function renderRememberedAccounts() {
+  const accounts = rememberedAccounts();
+  $('rememberedAccounts').innerHTML = accounts.length
+    ? '<p>حسابات محفوظة على هذا الجهاز، اضغط على الاسم:</p>' + accounts.map(a =>
+        '<button type="button" class="account" data-username="' + escapeHtml(a) + '"><span class="avatar">' + escapeHtml(a.trim().charAt(0).toUpperCase() || '?') + '</span><span>' + escapeHtml(a) + '</span></button>'
+      ).join('')
+    : '';
+  document.querySelectorAll('.account').forEach(button => {
+    button.addEventListener('click', () => {
+      $('loginUsername').value = button.dataset.username;
+      $('loginPassword').focus();
+      autofillFromBrowser();
+    });
+  });
+}
+async function saveCredentialInBrowser(username, password) {
+  try {
+    if (window.PasswordCredential && navigator.credentials && navigator.credentials.store) {
+      await navigator.credentials.store(new PasswordCredential({ id: username, name: username, password }));
+    }
+  } catch (e) {}
+}
+async function autofillFromBrowser() {
+  try {
+    if (navigator.credentials && navigator.credentials.get) {
+      const credential = await navigator.credentials.get({ password: true, mediation: 'optional' });
+      if (credential && credential.id) {
+        $('loginUsername').value = credential.id;
+        if (credential.password) $('loginPassword').value = credential.password;
+      }
+    }
+  } catch (e) {}
+}
 async function api(path, body) {
   const res = await fetch(path, {
     method: body ? 'POST' : 'GET',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: body ? JSON.stringify(body) : undefined
   });
@@ -117,25 +169,36 @@ async function register(event) {
   if (password !== confirmPassword) { setMsg('كلمتا المرور غير متطابقتين'); return false; }
   try {
     const data = await api('/api/register', { username, password, confirmPassword });
+    rememberAccount(username);
+    await saveCredentialInBrowser(username, password);
     $('loginUsername').value = username;
     $('loginPassword').value = '';
     $('registerPassword').value = '';
     $('registerConfirm').value = '';
     showLogin();
     setMsg(data.message || 'تم إنشاء الحساب بنجاح، سجل الدخول الآن', true);
+    autofillFromBrowser();
   } catch (e) { setMsg(e.message); }
   return false;
 }
 async function login(event) {
   event.preventDefault();
   setMsg('');
+  const username = $('loginUsername').value.trim();
+  const password = $('loginPassword').value;
+  const remember = $('rememberMe').checked;
   try {
-    const data = await api('/api/login', {
-      username: $('loginUsername').value.trim(),
-      password: $('loginPassword').value
-    });
+    const data = await api('/api/login', { username, password, remember });
     token = data.token;
-    localStorage.token = token;
+    if (remember) {
+      localStorage.token = token;
+      sessionStorage.removeItem('token');
+    } else {
+      sessionStorage.token = token;
+      localStorage.removeItem('token');
+    }
+    rememberAccount(data.username || username);
+    await saveCredentialInBrowser(data.username || username, password);
     await show(data);
   } catch (e) { setMsg(e.message); }
   return false;
@@ -144,16 +207,17 @@ async function logout() {
   try { await api('/api/logout', {}); } catch (e) {}
   token = '';
   localStorage.removeItem('token');
+  sessionStorage.removeItem('token');
   $('app').style.display = 'none';
   $('auth').style.display = 'block';
+  if (localStorage.lastUsername) $('loginUsername').value = localStorage.lastUsername;
+  renderRememberedAccounts();
   showLogin();
-  setMsg('تم تسجيل الخروج', true);
-}
-function escapeHtml(text) {
-  return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  setMsg('تم تسجيل الخروج، حسابك لسه محفوظ على الجهاز للدخول السريع', true);
 }
 async function show(user) {
   const state = await api('/api/state');
+  if (state.username) rememberAccount(state.username);
   $('auth').style.display = 'none';
   $('app').style.display = 'block';
   $('who').textContent = 'أهلًا ' + (state.username || user.username || '');
@@ -173,24 +237,20 @@ async function upload() {
       const bytes = new Uint8Array(buf);
       let bin = '';
       for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      await api('/api/upload', {
-        siteId: +$('site').value,
-        building: $('building').value,
-        band: $('band').value,
-        fileName: file.name,
-        dataBase64: btoa(bin)
-      });
+      await api('/api/upload', { siteId: +$('site').value, building: $('building').value, band: $('band').value, fileName: file.name, dataBase64: btoa(bin) });
     }
     $('uploadMsg').textContent = 'تم الرفع بنجاح';
     await show({});
   } catch (e) { $('uploadMsg').textContent = e.message; }
 }
-if (token) {
-  api('/api/state').then(state => show(state)).catch(() => {
-    token = '';
-    localStorage.removeItem('token');
-  });
-}
+renderRememberedAccounts();
+if (localStorage.lastUsername) $('loginUsername').value = localStorage.lastUsername;
+api('/api/state').then(state => show(state)).catch(() => {
+  token = '';
+  localStorage.removeItem('token');
+  sessionStorage.removeItem('token');
+  autofillFromBrowser();
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
