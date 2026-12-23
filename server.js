@@ -2,7 +2,7 @@
 /* سيستم محمد السيد — سيرفر مستقل بدون مكتبات خارجية (pg اختياري عند وجود DATABASE_URL) */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {autoTakeoff}=require('./auto-takeoff');
-const VERSION='8.0.0-building-templates';
+const VERSION='9.0.0-templates-open-fix';
 const PORT=process.env.PORT||3000, ROOT=__dirname;
 const DATA_DIR=process.env.DATA_DIR?path.resolve(process.env.DATA_DIR):ROOT;
 const DATA_FILE=path.join(DATA_DIR,'data.json'), UP_DIR=path.join(DATA_DIR,'uploads');

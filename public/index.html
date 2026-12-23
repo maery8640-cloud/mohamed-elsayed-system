@@ -125,9 +125,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
     <button class="ghost" onclick="document.querySelector('[data-tab=hasr]').click()">عندي مشكلة</button>
     <button class="slate" onclick="document.querySelector('[data-tab=group]').click()">إرسال الشكوى</button>
    </div></div>
-  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>قوالب وكشوف فريق الحصر</b><p>الكميات لكل المواقع من غير أسعار</p></div>
-  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>تقرير الحصر المحدّث</b><p>المخططات والكميات اللي محتاجة متابعة</p></div>
-  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>تغطية الحصر ثلاثي الأبعاد لكل المواقع</b><p>الأبعاد والمراكز، البنود الناقصة، واللوحات اللي لسه محتاجة ربط</p></div>
+  <div class="acc" onclick="openSites('templatesCard')"><b>قوالب وكشوف فريق الحصر</b><p>الكميات لكل المواقع من غير أسعار — دوس هنا تفتح قوالب الحصر على طول</p></div>
+  <div class="acc" onclick="openSites('templatesCard')"><b>تقرير الحصر المحدّث</b><p>المخططات والكميات اللي محتاجة متابعة</p></div>
+  <div class="acc" onclick="openSites('tab-sites')"><b>تغطية الحصر ثلاثي الأبعاد لكل المواقع</b><p>الأبعاد والمراكز، البنود الناقصة، واللوحات اللي لسه محتاجة ربط</p></div>
   <p class="muted">ارفع المخططات من قسم الموقع المناسب مرتبة حسب المبنى والبند علشان ترتبط بتقرير الحصر.</p>
 
   <div id="tab-hasr" class="tabpane card">
@@ -168,7 +168,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
       <tbody id="drawings"></tbody></table>
     </div>
 
-    <div class="card">
+    <div class="card" id="templatesCard">
       <h2>قوالب الحصر — كل مبنى لوحده بالتسلسل</h2>
       <p class="muted">افتح المبنى هتلاقي قوالب الحصر بالترتيب، كل قالب لوحده بالتفاصيل والشطر:</p>
       <div class="seq"><span>1️⃣ قالب القواعد</span><span>⬅️</span><span>2️⃣ قالب الرقاب</span><span>⬅️</span><span>3️⃣ قالب الميدا</span><span>⬅️</span><span>4️⃣ قالب العمود</span><span>⬅️</span><span>5️⃣ قالب السقف</span></div>
@@ -262,10 +262,17 @@ async function enter(){$('authView').style.display='none';$('appView').style.dis
   clearInterval(chatTimer);chatTimer=setInterval(()=>{loadChat('hasr');loadChat('group');},5000);}
 
 /* التبويبات */
-$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
+function showTab(name){document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.tab===name));
   document.querySelectorAll('.tabpane').forEach(x=>x.style.display='none');
-  $('tab-'+b.dataset.tab).style.display='';};
+  $('tab-'+name).style.display='';}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  showTab(b.dataset.tab);
+  /* القسم بيفتح تحت الهيدر وبطاقات الإدارة، فلازم الشاشة تنزل له وإلا يبان إنه ما فتحش */
+  $('tab-'+b.dataset.tab).scrollIntoView({behavior:'smooth',block:'start'});};
+/* فتح قوالب الحصر على طول: تبويب المواقع + نزول الشاشة لكارت القوالب نفسه */
+function openSites(targetId){showTab('sites');renderTakeoff();
+  const t=$(targetId||'templatesCard');
+  setTimeout(()=>t.scrollIntoView({behavior:'smooth',block:'start'}),60);}
 
 async function hardRefresh(){const b=$('refreshBtn');b.disabled=true;b.textContent='⟳ بيحدّث…';
   try{if('caches' in window){for(const k of await caches.keys())await caches.delete(k);}
@@ -303,7 +310,10 @@ function renderDrawings(){if(!state)return;const q=($('search').value||'').toLow
     folders[(d.building||'بدون مبنى')+' / '+d.band]=(folders[(d.building||'بدون مبنى')+' / '+d.band]||0)+1;
   $('folders').textContent='مجلدات '+siteName(curSite)+': '+
     (Object.entries(folders).map(([k,v])=>k+' ('+v+')').join(' · ')||'فاضية لسه');
-  $('drawings').innerHTML=list.map(d=>`<tr><td>${esc(d.fileName)}</td><td>${esc(siteName(d.siteId))}</td>
+  /* عرض أول 100 بس عشان الصفحة ما تتقلش وتعلّق عند فتح القوالب، والبحث بيوصّل للباقي */
+  const shown=list.slice(0,100);
+  $('drawings').innerHTML=(list.length>shown.length?'<tr><td colspan="7" class="muted">ظاهر أول '+shown.length+' من '+list.length+' مخطط — دوّر بالاسم أو المبنى عشان توصّل للباقي</td></tr>':'')+
+    shown.map(d=>`<tr><td>${esc(d.fileName)}</td><td>${esc(siteName(d.siteId))}</td>
     <td>${esc(d.building)}</td><td>${esc(d.band)}${d.takeoffStatus?'<br><span class="chip">'+esc(d.takeoffStatus)+(d.takeoffRows?' · '+d.takeoffRows+' سطر · '+d.takeoffConcrete+'م³':'')+'</span>':''}</td><td>${(d.size/1024).toFixed(1)}KB</td><td>${esc(d.by)}</td>
     <td>${d.stored?'<button class="ghost" onclick="cubeDrawing('+d.id+')">كعّب</button>':''} <a href="/api/drawings/${d.id}/download">تنزيل</a>
     <button class="danger" onclick="delDrawing(${d.id})">مسح</button></td></tr>`).join('')
@@ -334,11 +344,39 @@ async function delDrawing(id){if(confirm('تمسح المخطط ده؟')){await 
 /* قوالب الحصر: كل مبنى لوحده، وجواه بالتسلسل قواعد ← رقاب ← ميدا ← عمود ← سقف */
 const TPL_ORDER=['قواعد','رقاب','ميدا','عمود','سقف'];
 const tplOf=r=>r.element==='عمود+رقبة'?'رقاب':(TPL_ORDER.includes(r.element)?r.element:'قواعد');
-let openBuildings=new Set();
+let openBuildings=new Set(),tplBuildings=[],tplRowsByBuilding={};
+const tplSum=(list,k)=>list.reduce((a,r)=>a+(+r[k]||0),0);
+const tplFmt=n=>(Math.round(n*1000)/1000).toFixed(3);
+/* جسم قوالب مبنى واحد — بيتبني بس لما المبنى يتفتح، عشان الصفحة ما تتقلش بكل المباني مرة واحدة */
+function buildingTemplatesHtml(bname,bi){
+  const brows=tplRowsByBuilding[bname]||[];
+  const templates=TPL_ORDER.map((el,i)=>{
+    const v=brows.filter(r=>tplOf(r)===el);
+    const body=v.map((r,ri)=>`<tr><td>${ri+1}</td><td>${esc(r.label)}${r.element!==el?'<br><span class="chip">'+esc(r.element)+'</span>':''}${r.auto?'<br><span class="chip">تكعيب تلقائي'+(r.sourceFile?' · '+esc(r.sourceFile):'')+'</span>':''}</td>
+      <td>${r.length}</td><td>${r.width}</td><td>${r.height}</td><td>${r.count}</td>
+      <td>${r.concrete}</td><td>${r.formwork}</td>
+      <td>${r.needsReview?'<span class="warn">يحتاج مراجعة</span>':'<span class="ok">تمام</span>'}</td>
+      <td class="muted">${esc(r.note||'')}</td>
+      <td><button class="ghost" onclick="toggleReview(${r.id},${!r.needsReview})">${r.needsReview?'اعتمد':'علّم مراجعة'}</button>
+      <button class="danger" onclick="delRow(${r.id})">مسح</button></td></tr>`).join('')
+      ||'<tr><td colspan="11" class="muted">قالب '+el+' لسه فاضي في المبنى ده — أول ما يترفع مخطط '+el+' أو تضيف سطر يدوي هيظهر هنا بالتفاصيل والشطر.</td></tr>';
+    return `<div class="tpl"><div class="tplHead">
+      <b><span class="tplNo">${i+1}</span>قالب ${el} — ${esc(bname)}</b>
+      <span>خرسانة <b>${tplFmt(tplSum(v,'concrete'))} م³</b> · شطر <b>${tplFmt(tplSum(v,'formwork'))} م²</b> · ${v.length} سطر${v.some(r=>r.needsReview)?' · '+v.filter(r=>r.needsReview).length+' للمراجعة':''}</span>
+      <button class="ghost" onclick="exportBuilding(${bi},'${el}')">تنزيل قالب ${el} Excel</button></div>
+      <div class="tplBody"><table><thead><tr><th>م</th><th>الوصف</th><th>طول (م)</th><th>عرض (م)</th><th>ارتفاع (م)</th><th>العدد</th><th>خرسانة م³</th><th>شطر م²</th><th>حالة</th><th>ملاحظة / مصدر اللوحة</th><th></th></tr></thead>
+      <tbody>${body}
+      <tr class="tplTotal"><td colspan="6">توتال قالب ${el} — ${esc(bname)}</td><td>${tplFmt(tplSum(v,'concrete'))}</td><td>${tplFmt(tplSum(v,'formwork'))}</td><td colspan="3"></td></tr>
+      </tbody></table></div></div>`;}).join('');
+  return `<div class="row"><button class="ghost" onclick="exportBuilding(${bi})">تنزيل قوالب المبنى كله Excel (5 قوالب بالتسلسل)</button>
+    <button class="ghost" onclick="pickBuilding(${bi})">اختار المبنى ده للإضافة/الرفع</button></div>
+    ${templates}
+    <div class="tpl"><div class="tplHead"><b>توتال المبنى — ${esc(bname)}</b>
+    <span>خرسانة <b>${tplFmt(tplSum(brows,'concrete'))} م³</b> · شطر <b>${tplFmt(tplSum(brows,'formwork'))} م²</b></span></div></div>`;
+}
 function renderTakeoff(){if(!state)return;
   const rows=state.takeoff.filter(r=>r.siteId===curSite);
-  const sum=(list,k)=>list.reduce((a,r)=>a+(+r[k]||0),0);
-  const fmt=n=>(Math.round(n*1000)/1000).toFixed(3);
+  const sum=tplSum,fmt=tplFmt;
   $('totals').innerHTML='<h3>توتال '+esc(siteName(curSite))+': خرسانة <b>'+fmt(sum(rows,'concrete'))+' م³</b> · شطر <b>'+fmt(sum(rows,'formwork'))+' م²</b>'+
     ' · '+rows.length+' سطر · '+rows.filter(r=>r.needsReview).length+' سطر يحتاج مراجعة</h3>'+
     '<p class="muted">بالقالب: '+TPL_ORDER.map(el=>{const v=rows.filter(r=>tplOf(r)===el);
@@ -350,42 +388,27 @@ function renderTakeoff(){if(!state)return;
   for(const b of state.buildings.filter(b=>b.siteId===curSite))names.add(b.name);
   let buildings=[...names].sort((a,b)=>a.localeCompare(b,'ar'));
   if(q)buildings=buildings.filter(b=>b.toLowerCase().includes(q));
+  tplBuildings=buildings;tplRowsByBuilding={};
+  for(const r of rows){const k=r.building||'بدون مبنى';(tplRowsByBuilding[k]=tplRowsByBuilding[k]||[]).push(r);}
   if(!buildings.length){$('buildingTemplates').innerHTML='<p class="muted">مافيش مباني في الموقع ده لسه</p>';return;}
+  /* أول مبنى فيه سطور بيبقى مفتوح على طول عشان القوالب تبان من أول دخول */
+  const firstWithRows=buildings.findIndex(b=>(tplRowsByBuilding[b]||[]).length);
   $('buildingTemplates').innerHTML=buildings.map((bname,bi)=>{
-    const brows=rows.filter(r=>(r.building||'بدون مبنى')===bname);
-    const open=openBuildings.has(curSite+'|'+bname)||(q&&buildings.length<=3);
-    const templates=TPL_ORDER.map((el,i)=>{
-      const v=brows.filter(r=>tplOf(r)===el);
-      const body=v.map((r,ri)=>`<tr><td>${ri+1}</td><td>${esc(r.label)}${r.element!==el?'<br><span class="chip">'+esc(r.element)+'</span>':''}${r.auto?'<br><span class="chip">تكعيب تلقائي'+(r.sourceFile?' · '+esc(r.sourceFile):'')+'</span>':''}</td>
-        <td>${r.length}</td><td>${r.width}</td><td>${r.height}</td><td>${r.count}</td>
-        <td>${r.concrete}</td><td>${r.formwork}</td>
-        <td>${r.needsReview?'<span class="warn">يحتاج مراجعة</span>':'<span class="ok">تمام</span>'}</td>
-        <td class="muted">${esc(r.note||'')}</td>
-        <td><button class="ghost" onclick="toggleReview(${r.id},${!r.needsReview})">${r.needsReview?'اعتمد':'علّم مراجعة'}</button>
-        <button class="danger" onclick="delRow(${r.id})">مسح</button></td></tr>`).join('')
-        ||'<tr><td colspan="11" class="muted">قالب '+el+' لسه فاضي في المبنى ده — أول ما يترفع مخطط '+el+' أو تضيف سطر يدوي هيظهر هنا بالتفاصيل والشطر.</td></tr>';
-      return `<div class="tpl"><div class="tplHead">
-        <b><span class="tplNo">${i+1}</span>قالب ${el} — ${esc(bname)}</b>
-        <span>خرسانة <b>${fmt(sum(v,'concrete'))} م³</b> · شطر <b>${fmt(sum(v,'formwork'))} م²</b> · ${v.length} سطر${v.some(r=>r.needsReview)?' · '+v.filter(r=>r.needsReview).length+' للمراجعة':''}</span>
-        <button class="ghost" onclick="exportFile('xlsx',${JSON.stringify(bname)},'${el}')">تنزيل قالب ${el} Excel</button></div>
-        <div class="tplBody"><table><thead><tr><th>م</th><th>الوصف</th><th>طول (م)</th><th>عرض (م)</th><th>ارتفاع (م)</th><th>العدد</th><th>خرسانة م³</th><th>شطر م²</th><th>حالة</th><th>ملاحظة / مصدر اللوحة</th><th></th></tr></thead>
-        <tbody>${body}
-        <tr class="tplTotal"><td colspan="6">توتال قالب ${el} — ${esc(bname)}</td><td>${fmt(sum(v,'concrete'))}</td><td>${fmt(sum(v,'formwork'))}</td><td colspan="3"></td></tr>
-        </tbody></table></div></div>`;}).join('');
-    return `<details class="bldg" ${open?'open':''} ontoggle="toggleBuilding(this,${JSON.stringify(bname)})">
+    const brows=tplRowsByBuilding[bname]||[];
+    const open=openBuildings.has(curSite+'|'+bname)||bi===firstWithRows||(q&&buildings.length<=3);
+    return `<details class="bldg" ${open?'open':''} ontoggle="toggleBuilding(this,${bi})">
       <summary>🏢 ${esc(bname)} <span class="muted" style="font-size:14px">— خرسانة ${fmt(sum(brows,'concrete'))} م³ · شطر ${fmt(sum(brows,'formwork'))} م² · ${brows.length} سطر · دوس عشان تفتح القوالب بالتسلسل: قواعد ← رقاب ← ميدا ← عمود ← سقف</span></summary>
-      <div class="bldgBody">
-      <div class="row"><button class="ghost" onclick="exportFile('xlsx',${JSON.stringify(bname)})">تنزيل قوالب المبنى كله Excel (5 قوالب بالتسلسل)</button>
-      <button class="ghost" onclick="pickBuilding(${JSON.stringify(bname)})">اختار المبنى ده للإضافة/الرفع</button></div>
-      ${templates}
-      <div class="tpl"><div class="tplHead"><b>توتال المبنى — ${esc(bname)}</b>
-      <span>خرسانة <b>${fmt(sum(brows,'concrete'))} م³</b> · شطر <b>${fmt(sum(brows,'formwork'))} م²</b></span></div></div>
-      </div></details>`;}).join('');}
-function toggleBuilding(el,bname){const k=curSite+'|'+bname;
-  if(el.open)openBuildings.add(k);else openBuildings.delete(k);}
-function pickBuilding(bname){$('building').value=bname;
+      <div class="bldgBody" id="bldgBody-${bi}">${open?buildingTemplatesHtml(bname,bi):'<p class="muted">بيفتح القوالب…</p>'}</div></details>`;}).join('');}
+function toggleBuilding(el,bi){const bname=tplBuildings[bi];if(bname===undefined)return;
+  const k=curSite+'|'+bname;
+  if(el.open){openBuildings.add(k);
+    const body=$('bldgBody-'+bi);
+    if(body&&!body.dataset.built){body.innerHTML=buildingTemplatesHtml(bname,bi);body.dataset.built='1';}}
+  else openBuildings.delete(k);}
+function exportBuilding(bi,element){exportFile('xlsx',tplBuildings[bi],element);}
+function pickBuilding(bi){const bname=tplBuildings[bi];$('building').value=bname;
   $('uploadMsg').innerHTML='<span class="ok">المبنى المختار: '+esc(bname)+' — ارفع مخططه أو ضيف سطر في قالبه.</span>';
-  window.scrollTo({top:0,behavior:'smooth'});}
+  $('tab-sites').scrollIntoView({behavior:'smooth',block:'start'});}
 $('takeoffForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   if(!$('building').value.trim()){alert('اكتب اسم المبنى في خانة المبنى فوق الأول، أو دوس «اختار المبنى ده» جوه المبنى.');return;}
   await post('/api/takeoff',{siteId:curSite,building:$('building').value,element:f.get('element'),
