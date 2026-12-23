@@ -1,16 +1,197 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سيستم محمد السيد</title><link rel="manifest" href="manifest.webmanifest"><style>body{font-family:system-ui;background:#0b1f3a;color:#fff;margin:0;padding:20px}input,select,button{padding:12px;margin:6px;border-radius:10px;border:0}button{background:#f5b301;font-weight:bold}.card{background:#122c52;padding:16px;border-radius:16px;margin:12px 0}</style></head><body>
-<h1>سيستم محمد السيد</h1><p>حصر كميات المواقع</p>
-<div id="auth" class="card"><h2>تسجيل الدخول</h2><input id="username" placeholder="اسم المستخدم أو الإيميل"><input id="password" type="password" placeholder="كلمة المرور"><input id="invite" placeholder="كود دعوة الطقم (للحساب الجديد)"><br><button onclick="login()">دخول</button><button onclick="register()">إنشاء حساب</button><p id="msg"></p></div>
-<div id="app" style="display:none"><p id="who"></p><div id="sites"></div>
-<div class="card"><h2>رفع مخططات</h2><select id="site"></select><input id="building" placeholder="المبنى"><input id="band" placeholder="البند" value="إنشائي"><input id="files" type="file" multiple accept=".dwg,.pdf,.dxf,.zip"><button onclick="upload()">ارفع</button></div>
-<div class="card"><h2>المخططات</h2><div id="drawings"></div></div></div>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سيستم محمد السيد</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  body { font-family: system-ui, Arial, sans-serif; background: #07182b; color: #fff; margin: 0; padding: 24px; }
+  h1 { margin: 0 0 4px; }
+  .sub { color: #cbd5e1; margin: 0 0 20px; }
+  .card { background: #0d2a4a; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+  input, select, button { font: inherit; padding: 10px 14px; margin: 4px; border-radius: 8px; border: 0; }
+  input, select { background: #fff; color: #111; }
+  button { background: #f5b301; color: #111; cursor: pointer; font-weight: 700; }
+  button.secondary { background: #164e7e; color: #fff; }
+  button.active { outline: 3px solid #fff; }
+  label { display: block; margin: 10px 4px 2px; color: #e2e8f0; }
+  #msg { min-height: 24px; font-weight: 700; }
+  .error { color: #fca5a5; }
+  .success { color: #86efac; }
+  .drawing { padding: 8px 4px; border-bottom: 1px solid #164e7e; }
+</style>
+</head>
+<body>
+<h1>سيستم محمد السيد</h1>
+<p class="sub">حصر كميات المواقع</p>
+
+<section id="auth" class="card">
+  <div>
+    <button id="tabLogin" type="button" class="active" onclick="showLogin()">تسجيل الدخول</button>
+    <button id="tabRegister" type="button" class="secondary" onclick="showRegister()">إنشاء حساب</button>
+  </div>
+
+  <form id="loginForm" onsubmit="return login(event)">
+    <h2>تسجيل الدخول</h2>
+    <label for="loginUsername">الإيميل أو اسم المستخدم</label>
+    <input id="loginUsername" autocomplete="username" required>
+    <label for="loginPassword">الباسورد</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" required>
+    <div><button type="submit">دخول</button></div>
+    <p>ما عندكش حساب؟ <button type="button" class="secondary" onclick="showRegister()">إنشاء حساب</button></p>
+  </form>
+
+  <form id="registerForm" style="display:none" onsubmit="return register(event)">
+    <h2>إنشاء حساب</h2>
+    <label for="registerUsername">الإيميل أو اسم المستخدم</label>
+    <input id="registerUsername" autocomplete="username" required>
+    <label for="registerPassword">الباسورد</label>
+    <input id="registerPassword" type="password" autocomplete="new-password" required>
+    <label for="registerConfirm">تأكيد الباسورد</label>
+    <input id="registerConfirm" type="password" autocomplete="new-password" required>
+    <div><button type="submit">إنشاء حساب</button></div>
+    <p>عندك حساب؟ <button type="button" class="secondary" onclick="showLogin()">تسجيل الدخول</button></p>
+  </form>
+
+  <p id="msg" role="alert"></p>
+</section>
+
+<main id="app" style="display:none">
+  <section class="card">
+    <p id="who"></p>
+    <div id="sites"></div>
+    <button type="button" class="secondary" onclick="logout()">تسجيل الخروج</button>
+  </section>
+  <section class="card">
+    <h2>رفع مخططات</h2>
+    <select id="site"></select>
+    <input id="building" placeholder="المبنى">
+    <input id="band" placeholder="البند" value="إنشائي">
+    <input id="files" type="file" multiple accept=".pdf,.dwg,.dxf,image/*">
+    <button type="button" onclick="upload()">ارفع</button>
+    <p id="uploadMsg"></p>
+  </section>
+  <section class="card">
+    <h2>المخططات</h2>
+    <div id="drawings"></div>
+  </section>
+</main>
+
 <script>
-let token=localStorage.token||'';
-async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:b?JSON.stringify(b):undefined});const d=await r.json();if(!r.ok)throw d.error;return d;}
-async function login(){try{const d=await api('/api/login',{username:username.value,password:password.value});token=d.token;localStorage.token=token;show(d);}catch(e){msg.textContent=e;}}
-async function register(){try{const d=await api('/api/register',{username:username.value,password:password.value,invite:invite.value});token=d.token;localStorage.token=token;show(d);}catch(e){msg.textContent=e;}}
-async function show(d){auth.style.display='none';app.style.display='block';who.textContent='أهلًا '+d.username+(d.invite?' | كود دعوة الطقم: '+d.invite:'');const s=await api('/api/state');sites.innerHTML=s.sites.map(x=>'<button>'+x.name+'</button>').join('');site.innerHTML=s.sites.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');drawings.innerHTML=s.drawings.map(x=>`<p>${x.fileName} — ${x.building} — رفعه ${x.by}</p>`).join('')||'مافيش مخططات لسه';}
-async function upload(){for(const f of files.files){const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));await api('/api/upload',{siteId:site.value,building:building.value,band:band.value,fileName:f.name,dataBase64:btoa(bin)});}show(await api('/api/state'));}
-if(token)api('/api/state').then(show).catch(()=>{});
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
-</script></body></html>
+let token = localStorage.token || '';
+const $ = id => document.getElementById(id);
+
+function setMsg(text, ok) {
+  $('msg').textContent = text || '';
+  $('msg').className = ok ? 'success' : 'error';
+}
+function showLogin() {
+  $('loginForm').style.display = 'block';
+  $('registerForm').style.display = 'none';
+  $('tabLogin').className = 'active';
+  $('tabRegister').className = 'secondary';
+}
+function showRegister() {
+  $('loginForm').style.display = 'none';
+  $('registerForm').style.display = 'block';
+  $('tabLogin').className = 'secondary';
+  $('tabRegister').className = 'active';
+}
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'حصل خطأ، حاول تاني');
+  return data;
+}
+async function register(event) {
+  event.preventDefault();
+  setMsg('');
+  const username = $('registerUsername').value.trim();
+  const password = $('registerPassword').value;
+  const confirmPassword = $('registerConfirm').value;
+  if (password !== confirmPassword) { setMsg('كلمتا المرور غير متطابقتين'); return false; }
+  try {
+    const data = await api('/api/register', { username, password, confirmPassword });
+    $('loginUsername').value = username;
+    $('loginPassword').value = '';
+    $('registerPassword').value = '';
+    $('registerConfirm').value = '';
+    showLogin();
+    setMsg(data.message || 'تم إنشاء الحساب بنجاح، سجل الدخول الآن', true);
+  } catch (e) { setMsg(e.message); }
+  return false;
+}
+async function login(event) {
+  event.preventDefault();
+  setMsg('');
+  try {
+    const data = await api('/api/login', {
+      username: $('loginUsername').value.trim(),
+      password: $('loginPassword').value
+    });
+    token = data.token;
+    localStorage.token = token;
+    await show(data);
+  } catch (e) { setMsg(e.message); }
+  return false;
+}
+async function logout() {
+  try { await api('/api/logout', {}); } catch (e) {}
+  token = '';
+  localStorage.removeItem('token');
+  $('app').style.display = 'none';
+  $('auth').style.display = 'block';
+  showLogin();
+  setMsg('تم تسجيل الخروج', true);
+}
+function escapeHtml(text) {
+  return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+async function show(user) {
+  const state = await api('/api/state');
+  $('auth').style.display = 'none';
+  $('app').style.display = 'block';
+  $('who').textContent = 'أهلًا ' + (state.username || user.username || '');
+  $('sites').innerHTML = state.sites.map(s => '<button type="button" class="secondary">' + escapeHtml(s.name) + '</button>').join('');
+  $('site').innerHTML = state.sites.map(s => '<option value="' + s.id + '">' + escapeHtml(s.name) + '</option>').join('');
+  const siteName = id => (state.sites.find(s => s.id === id) || {}).name || '';
+  $('drawings').innerHTML = state.drawings.length
+    ? state.drawings.slice().reverse().map(d => '<div class="drawing">' + escapeHtml(d.fileName) + ' — ' + escapeHtml(siteName(d.siteId)) + ' — ' + escapeHtml(d.building) + ' — ' + escapeHtml(d.band) + ' — بواسطة ' + escapeHtml(d.by) + '</div>').join('')
+    : 'مافيش مخططات لسه';
+}
+async function upload() {
+  const selected = $('files').files;
+  if (!selected.length) { $('uploadMsg').textContent = 'اختار ملف الأول'; return; }
+  try {
+    for (const file of selected) {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      await api('/api/upload', {
+        siteId: +$('site').value,
+        building: $('building').value,
+        band: $('band').value,
+        fileName: file.name,
+        dataBase64: btoa(bin)
+      });
+    }
+    $('uploadMsg').textContent = 'تم الرفع بنجاح';
+    await show({});
+  } catch (e) { $('uploadMsg').textContent = e.message; }
+}
+if (token) {
+  api('/api/state').then(state => show(state)).catch(() => {
+    token = '';
+    localStorage.removeItem('token');
+  });
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
