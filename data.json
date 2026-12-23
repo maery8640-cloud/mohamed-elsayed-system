@@ -1,0 +1,51 @@
+{
+  "users": [
+    {
+      "id": 1798023889934,
+      "username": "admin",
+      "salt": "37e5a35eb4c4b5a3b35ccab5b587816f",
+      "pass": "9ea4dcf098a144b2d6f6f59801ee5ff9dde2dc1def73957861c37ffd1f2ecc3e2d952d55945a4ad2d98b5bed2809fc5ba528bd3239fb939924beeebd63895b4d",
+      "admin": true
+    }
+  ],
+  "sessions": {
+    "aa94ee0f05f3f5e517bcc6b00922dfaa5ff0f61950eef99207536dfa38485532": 1798023889934
+  },
+  "invite": "8ACDAC1D",
+  "sites": [
+    {
+      "id": 1,
+      "name": "اتشيدي"
+    },
+    {
+      "id": 2,
+      "name": "الأوبروي"
+    },
+    {
+      "id": 3,
+      "name": "أمان سمر زون 2"
+    },
+    {
+      "id": 4,
+      "name": "فاهينا"
+    },
+    {
+      "id": 5,
+      "name": "البولو"
+    }
+  ],
+  "drawings": [
+    {
+      "id": 1798023890050,
+      "siteId": 5,
+      "building": "Stable 03",
+      "band": "إنشائي",
+      "fileName": "test.pdf",
+      "stored": "1798023890050-test.pdf",
+      "size": 5,
+      "by": "admin",
+      "at": "2026-12-23T11:04:50.050Z"
+    }
+  ],
+  "sheets": []
+}
