@@ -5,23 +5,40 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0b1f3a">
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:linear-gradient(180deg,#081830,#0b1f3a 220px);color:#eef3fb;min-height:100vh;margin:0}
-header{background:rgba(8,24,48,.96);backdrop-filter:blur(8px);box-shadow:0 4px 24px rgba(0,0,0,.35);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
-h1{font-size:20px;margin:0}h2{font-size:17px;margin:4px 0 10px}h3{font-size:15px}
-main{max-width:1100px;margin:auto;padding:14px}
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#e8e6e1;color:#eef3fb;min-height:100vh;margin:0}
+header{background:linear-gradient(180deg,#0a1e38,#081830);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:9;border-bottom:2px solid #c9a227}
+h1{font-size:19px;margin:0}h2{font-size:17px;margin:4px 0 10px}h3{font-size:15px}
+main{max-width:1180px;margin:auto;padding:14px}
+#appView{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start}
+.sidebar{background:linear-gradient(180deg,#0c2447,#07182f);border-radius:22px;padding:16px 12px;position:sticky;top:74px;box-shadow:0 10px 30px rgba(0,0,0,.35);border:1px solid #c9a22755}
+.logo{background:#f7f2e7;border-radius:16px;padding:14px 8px;text-align:center;color:#0a1e38;margin-bottom:12px}
+.logo .mark{font-size:44px;font-weight:900;color:#0a1e38;line-height:1}.logo .mark span{color:#c9a227}
+.logo b{display:block;font-size:15px}.logo small{color:#5a4a1a}
+.ws{background:#10294e;border:1px solid #24497c;border-radius:12px;padding:10px;margin:8px 0;font-size:13px}
+.menuLbl{color:#c9a227;font-size:12px;margin:14px 4px 6px}
+nav.tabs{display:flex;flex-direction:column;gap:6px}
+nav.tabs button{background:transparent;color:#dbe7f7;text-align:right;padding:12px;border-radius:12px}
+nav.tabs button.on{background:linear-gradient(90deg,#3a2c10,#10294e);border:1px solid #c9a227;color:#fff}
+.connBox{background:#10294e;border:1px solid #24497c;border-radius:12px;padding:10px;margin-top:18px;font-size:13px}
+.content{min-width:0}
+.hero{background:linear-gradient(180deg,#0a1e38,#07182f);border:1px solid #24497c;border-radius:18px;padding:26px 22px;margin:0 0 14px}
+.hero small{color:#9db6d8}.hero h2{font-size:28px;margin:6px 0}.hero p{color:#c7d7ee;margin:0}
+.adminMsg{background:#eef2f8;color:#12263f;border-radius:14px;padding:14px;margin:12px 0}
+.adminMsg .row button{flex:1}
+.adminMsg button.ghost{background:#fff;color:#12263f;border:1px solid #b9c6d8}
+.adminMsg button.slate{background:#5b718c;color:#fff}
+.acc{background:linear-gradient(90deg,#4a1024,#5c1530);border:1px solid #7a2444;border-radius:14px;padding:16px 18px;margin:12px 0;cursor:pointer}
+.acc b{font-size:16px}.acc p{margin:4px 0 0;color:#e8c9d4;font-size:13px}
+.marble{background:linear-gradient(160deg,#2b2b30,#17181c 60%,#232428);border-radius:22px;padding:18px;box-shadow:0 14px 36px rgba(0,0,0,.35)}
 .card{background:linear-gradient(180deg,#14315c,#10294e);border:1px solid #24497c;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 8px 28px rgba(0,0,0,.25)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
 .stat{background:#0e2547;border:1px solid #24497c;border-radius:14px;padding:14px}
-.stat b{font-size:24px;color:#f5b301;display:block}
-.stat span{color:#9db6d8;font-size:13px}
+.stat b{font-size:24px;color:#f5b301;display:block}.stat span{color:#9db6d8;font-size:13px}
 .chip{display:inline-block;background:#1e3f6e;border-radius:20px;padding:3px 10px;margin:2px;font-size:13px}
 button:disabled{opacity:.55;cursor:wait}
 input,select,textarea,button{padding:11px;margin:4px;border-radius:10px;border:1px solid #2a4a7d;background:#0e2547;color:#fff;font:inherit}
 button{background:#f5b301;color:#1a1400;font-weight:700;cursor:pointer;border:0}
 button.ghost{background:#1e3f6e;color:#fff}button.danger{background:#b3261e;color:#fff}
-nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
-nav.tabs button{background:#1e3f6e;color:#fff;flex:1;min-width:130px}
-nav.tabs button.on{background:#f5b301;color:#1a1400}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;border-bottom:1px solid #1e3f6e;text-align:right}
 .badge{background:#f5b301;color:#1a1400;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:700}
@@ -30,20 +47,20 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
 #drop.over{background:#173763;border-color:#f5b301}
 .chatbox{height:320px;overflow:auto;background:#0e2547;border-radius:12px;padding:12px}
 .msg{margin:8px 0}.msg b{color:#f5b301}.msg small{color:#9db6d8}
-.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#e5484d;vertical-align:middle}
-.dot.on{background:#30a46c}
-.err{color:#ff9d97}.ok{color:#7ee2a8}.muted{color:#9db6d8}
-a{color:#f5b301}
-@media(max-width:640px){input,select{max-width:46vw}table{font-size:12px}}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#e5484d;vertical-align:middle}.dot.on{background:#30a46c}
+.err{color:#ff9d97}.ok{color:#7ee2a8}.muted{color:#9db6d8}a{color:#f5b301}
+.siteBtns button{min-width:150px;padding:16px}
+@media(max-width:800px){#appView{grid-template-columns:1fr}.sidebar{position:static}nav.tabs{flex-direction:row;flex-wrap:wrap}nav.tabs button{flex:1;min-width:130px;text-align:center}}
+@media(max-width:640px){input,select{max-width:46vw}table{font-size:12px}.hero h2{font-size:21px}}
 </style></head><body>
 <header>
-  <h1>سيستم محمد السيد</h1>
+  <h1>سيستم محمد السيد <small class="muted">MOHAMED ELSAYED SYSTEM</small></h1>
   <div class="row">
     <span id="conn"><span class="dot" id="dot"></span> <span id="connTxt">بيتحقق…</span></span>
     <span id="who"></span>
-    <button class="ghost" id="refreshBtn" onclick="hardRefresh()">⟳ تحديث السيستم</button>
+    <button class="ghost" id="refreshBtn" onclick="hardRefresh()">تحديث ⟳</button>
     <a href="/download"><button class="ghost" type="button">تنزيل البرنامج</button></a>
-    <button class="danger" id="logoutBtn" style="display:none" onclick="logout()">خروج</button>
+    <button class="danger" id="logoutBtn" style="display:none" onclick="logout()">خروج / Sign Out</button>
   </div>
 </header>
 <main>
@@ -74,13 +91,34 @@ a{color:#f5b301}
 
 <!-- البرنامج -->
 <section id="appView" style="display:none">
+ <aside class="sidebar">
+  <div class="logo"><div class="mark">M<span>S</span></div><b>MOHAMED ELSAYED SYSTEM</b><b>محمد السيد</b><small>حصر كميات المواقع</small></div>
+  <div class="ws">مساحة عمل المؤسسة<br><span class="muted">نظام الإدارة</span></div>
+  <div class="menuLbl">القائمة الرئيسية / Main Menu</div>
   <nav class="tabs" id="tabs">
-    <button data-tab="hasr" class="on">شات شغل الحصر</button>
-    <button data-tab="sites">حصر كميات المواقع</button>
-    <button data-tab="attendance">التمام الميداني</button>
-    <button data-tab="warehouse">مستودع</button>
+    <button data-tab="hasr" class="on">نظرة عامة / Overview</button>
+    <button data-tab="hasr">شات شغل الحصر</button>
+    <button data-tab="sites">حصر كميات المواقع / Site Quantity Takeoff</button>
+    <button data-tab="attendance">التمام الميداني / Field Reports</button>
+    <button data-tab="warehouse">المستودع</button>
     <button data-tab="group">الشات الجماعي</button>
   </nav>
+  <div class="connBox">متصل بالسيستم<br><span class="muted">إدارة سيستم محمد السيد</span></div>
+ </aside>
+ <div class="content marble">
+  <div class="hero"><small>MOHAMED ELSAYED SYSTEM / الإدارة والتشغيل</small>
+   <h2>حصر كميات المواقع / Site Quantity Takeoff</h2>
+   <p>سجّل التفاصيل وتابع بيانات المؤسسة أولًا بأول.</p></div>
+  <div class="adminMsg"><b>📌 رسالة من الإدارة • سيستم محمد السيد</b>
+   <div class="row" style="margin-top:10px">
+    <button class="ghost" onclick="document.querySelector('[data-tab=attendance]').click()">✓ تأكيد إن اليوم تمام</button>
+    <button class="ghost" onclick="document.querySelector('[data-tab=hasr]').click()">عندي مشكلة</button>
+    <button class="slate" onclick="document.querySelector('[data-tab=group]').click()">إرسال الشكوى</button>
+   </div></div>
+  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>قوالب وكشوف فريق الحصر</b><p>الكميات لكل المواقع من غير أسعار</p></div>
+  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>تقرير الحصر المحدّث</b><p>المخططات والكميات اللي محتاجة متابعة</p></div>
+  <div class="acc" onclick="document.querySelector('[data-tab=sites]').click()"><b>تغطية الحصر ثلاثي الأبعاد لكل المواقع</b><p>الأبعاد والمراكز، البنود الناقصة، واللوحات اللي لسه محتاجة ربط</p></div>
+  <p class="muted">ارفع المخططات من قسم الموقع المناسب مرتبة حسب المبنى والبند علشان ترتبط بتقرير الحصر.</p>
 
   <div id="tab-hasr" class="tabpane card">
     <h2>شات شغل الحصر</h2>
@@ -102,8 +140,8 @@ a{color:#f5b301}
 
   <div id="tab-sites" class="tabpane" style="display:none">
     <div class="card">
-      <h2>المواقع والمخططات</h2>
-      <div class="row" id="siteBtns"></div><div class="stats" id="siteStats"></div>
+      <h2>قسم حصر كميات المواقع / Site Quantity Takeoff</h2><p class="muted">اختار الموقع لفتح الحصر والهايلايت والمخططات الخاصة به.</p>
+      <div class="row siteBtns" id="siteBtns"></div><div class="stats" id="siteStats"></div>
       <div class="row">
         <input id="building" placeholder="المبنى (مثال: Stable 03)" list="buildingList">
         <datalist id="buildingList"></datalist>
@@ -172,6 +210,7 @@ a{color:#f5b301}
     <table><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>الموقع</th><th>ملاحظة</th><th>تعديل</th></tr></thead>
     <tbody id="whRows"></tbody></table>
   </div>
+</div>
 </section>
 </main>
 <script>
