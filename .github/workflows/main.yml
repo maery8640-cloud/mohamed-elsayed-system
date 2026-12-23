@@ -1,0 +1,30 @@
+name: Unzip v5
+on:
+  push:
+    paths:
+      - mohamed-elsayed-system-v5-seeded.zip
+      - .github/workflows/main.yml
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract package
+        run: |
+          mkdir -p /tmp/pkg
+          unzip -o mohamed-elsayed-system-v5-seeded.zip -d /tmp/pkg
+          SRC=$(find /tmp/pkg -maxdepth 2 -name server.js -printf '%h\n' | head -n1)
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          ls -la
+      - name: Commit extracted files
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m "Deploy Mohamed Elsayed System v5 seeded package" || echo "nothing to commit"
+          git push
