@@ -1,6 +1,8 @@
 'use strict';
 /* سيستم محمد السيد — سيرفر مستقل بدون مكتبات خارجية (pg اختياري عند وجود DATABASE_URL) */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
+const {autoTakeoff}=require('./auto-takeoff');
+const VERSION='5.0.0-auto-takeoff';
 const PORT=process.env.PORT||3000, ROOT=__dirname;
 const DATA_DIR=process.env.DATA_DIR?path.resolve(process.env.DATA_DIR):ROOT;
 const DATA_FILE=path.join(DATA_DIR,'data.json'), UP_DIR=path.join(DATA_DIR,'uploads');
@@ -84,14 +86,15 @@ const round=(n,d=3)=>Math.round(n*10**d)/10**d;
 /* التكعيب: خرسانة = طول×عرض×ارتفاع×عدد (م³)
    شطر: قواعد/رقاب/ميدا/عمود = جوانب 2×(طول+عرض)×ارتفاع×عدد (م²)
           سقف = بطن السقف طول×عرض×عدد (م²) — ويمكن تجاوزها يدويًا بحقل formwork */
-function calcRow(r){const L=num(r.length),W=num(r.width),H=num(r.height),C=num(r.count)||1;
+function calcRow(r){const L=num(r.length),W=num(r.width),H=num(r.height),C=(r.count===undefined||r.count===null||r.count==='')?1:num(r.count);
   const autoForm=r.element==='سقف'?L*W*C:2*(L+W)*H*C;
   return{concrete:round(L*W*H*C),
     formwork:(r.formwork!==undefined&&r.formwork!==null&&r.formwork!=='')?round(num(r.formwork)):round(autoForm)};}
 function normRow(b,by){const r={id:b.id||uid(),siteId:+b.siteId||0,building:String(b.building||'').trim(),
   element:ELEMENTS.includes(b.element)?b.element:'قواعد',label:String(b.label||'').trim(),
-  length:num(b.length),width:num(b.width),height:num(b.height),count:num(b.count)||1,
-  needsReview:!!b.needsReview,note:String(b.note||''),by:by||b.by||'',at:b.at||new Date().toISOString()};
+  length:num(b.length),width:num(b.width),height:num(b.height),count:(b.count===undefined||b.count===null||b.count==='')?1:num(b.count),
+  needsReview:!!b.needsReview,note:String(b.note||''),by:by||b.by||'',at:b.at||new Date().toISOString(),
+    auto:!!b.auto,drawingId:b.drawingId||null,sourceFile:b.sourceFile||''};
   if(b.formwork!==undefined&&b.formwork!==null&&b.formwork!=='')r.formwork=num(b.formwork);
   return Object.assign(r,calcRow(r));}
 function totals(rows){const t={rows:rows.length,concrete:0,formwork:0,needsReview:0,byElement:{},byBuilding:{},bySite:{}};
@@ -141,11 +144,31 @@ function takeoffTable(rows){const siteName=id=>(db.sites.find(s=>s.id===+id)||{}
   for(const el of ELEMENTS)if(t.byElement[el])body.push(['إجمالي '+el,'','','','','','','',t.byElement[el].concrete,t.byElement[el].formwork,'','','']);
   return[head,...body];}
 
+/* التكعيب التلقائي: أي مخطط يترفع السيستم نفسه يقراه ويكعّبه */
+function runAutoTakeoff(d,buf,username){
+  db.takeoff=db.takeoff.filter(r=>!(r.auto&&r.drawingId===d.id));
+  let result;
+  try{result=autoTakeoff(buf,d.fileName,{band:d.band,building:d.building});}
+  catch(e){result={rows:[],status:'محتاج مراجعة — تعذرت قراءة اللوحة',element:'قواعد',reason:e.message,extractedChars:0};}
+  const rows=result.rows.length?result.rows:[{element:result.element||'قواعد',label:d.fileName,
+    length:0,width:0,height:0,count:0,needsReview:true,note:result.reason||'ما اتقريتش أبعاد واضحة — للمراجعة من غير تخمين'}];
+  const added=rows.map(r=>normRow({siteId:d.siteId,building:d.building,...r,auto:true,drawingId:d.id,
+    sourceFile:d.fileName},'تكعيب تلقائي — '+username));
+  db.takeoff.push(...added);
+  d.takeoffStatus=result.status;d.takeoffRows=added.length;
+  d.takeoffConcrete=round(added.reduce((a,r)=>a+r.concrete,0));
+  d.takeoffFormwork=round(added.reduce((a,r)=>a+r.formwork,0));
+  d.takeoffReview=added.filter(r=>r.needsReview).length;
+  d.takeoffAt=new Date().toISOString();
+  return{status:result.status,rows:added.length,concrete:d.takeoffConcrete,
+    formwork:d.takeoffFormwork,needsReview:d.takeoffReview,extractedChars:result.extractedChars||0};
+}
+
 /* ---------- API ---------- */
 async function api(req,res,url){
   const p=url.pathname, method=req.method;
   if(p==='/api/health')return send(res,200,{ok:true,storage:pgPool?'postgres':(process.env.DATA_DIR?'data-dir':'local-file'),
-    users:db.users.length,drawings:db.drawings.length,time:new Date().toISOString()});
+    users:db.users.length,drawings:db.drawings.length,takeoff:db.takeoff.length,version:VERSION,time:new Date().toISOString()});
   const b=(method==='POST'||method==='PUT')?await readBody(req):{};
 
   if(p==='/api/register'&&method==='POST'){
@@ -191,7 +214,9 @@ async function api(req,res,url){
     await storeFile(stored,buf);
     const d={id:uid(),siteId:+b.siteId||0,building:String(b.building||'').trim(),
       band:String(b.band||'إنشائي').trim(),fileName,stored,size:buf.length,by:u.username,at:new Date().toISOString()};
-    db.drawings.push(d);ensureBuilding(d.siteId,d.building);save();return send(res,201,d);
+    db.drawings.push(d);ensureBuilding(d.siteId,d.building);
+    const takeoff=runAutoTakeoff(d,buf,u.username);save();
+    return send(res,201,{...d,takeoff});
   }
   if(p==='/api/drawings'&&method==='GET'){
     const q=(url.searchParams.get('q')||'').toLowerCase(),siteId=url.searchParams.get('siteId');
@@ -207,10 +232,18 @@ async function api(req,res,url){
     res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':buf.length,
       'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(d.fileName)});
     return res.end(buf);}
+  const dt=p.match(/^\/api\/drawings\/(\d+)\/takeoff$/);
+  if(dt&&method==='POST'){const d=db.drawings.find(x=>x.id===+dt[1]);
+    if(!d)return send(res,404,{error:'المخطط مش موجود'});
+    if(!d.stored)return send(res,400,{error:'ملف المخطط ده فهرس بس ولسه ما اترفعش فعليًا على السيرفر'});
+    const buf=await readStoredFile(d.stored);
+    if(!buf)return send(res,404,{error:'ملف المخطط مش موجود على التخزين'});
+    const takeoff=runAutoTakeoff(d,buf,u.username);save();
+    return send(res,200,{drawing:d,takeoff,totals:totals(db.takeoff.filter(x=>x.siteId===d.siteId))});}
   const dd=p.match(/^\/api\/drawings\/(\d+)$/);
   if(dd&&method==='DELETE'){const i=db.drawings.findIndex(x=>x.id===+dd[1]);
     if(i<0)return send(res,404,{error:'مش موجود'});
-    await deleteStoredFile(db.drawings[i].stored);db.drawings.splice(i,1);save();return send(res,200,{ok:true});}
+    await deleteStoredFile(db.drawings[i].stored);db.takeoff=db.takeoff.filter(r=>!(r.auto&&r.drawingId===db.drawings[i].id));db.drawings.splice(i,1);save();return send(res,200,{ok:true});}
 
   /* التكعيب */
   if(p==='/api/takeoff'&&method==='GET'){
@@ -293,6 +326,7 @@ function serveStatic(req,res,url){
       return res.end('<meta charset="utf-8"><div dir="rtl" style="font-family:system-ui;padding:24px">ملف البرنامج (APK) لسه ما اترفعش. <a href="/download">ارجع لصفحة التنزيل</a></div>');}
     res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});return res.end('404 — الصفحة مش موجودة');}
   const headers={'Content-Type':MIME[path.extname(fp).toLowerCase()]||'application/octet-stream'};
+  if(['index.html','sw.js','manifest.webmanifest','download.html'].includes(file))headers['Cache-Control']='no-cache, no-store, must-revalidate';
   if(file==='app.apk')headers['Content-Disposition']='attachment; filename="mohamed-elsayed-system.apk"';
   res.writeHead(200,headers);fs.createReadStream(fp).pipe(res);
 }

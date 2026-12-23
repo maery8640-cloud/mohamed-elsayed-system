@@ -5,11 +5,17 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0b1f3a">
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0b1f3a;color:#eef3fb;margin:0}
-header{background:#081830;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:linear-gradient(180deg,#081830,#0b1f3a 220px);color:#eef3fb;min-height:100vh;margin:0}
+header{background:rgba(8,24,48,.96);backdrop-filter:blur(8px);box-shadow:0 4px 24px rgba(0,0,0,.35);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
 h1{font-size:20px;margin:0}h2{font-size:17px;margin:4px 0 10px}h3{font-size:15px}
 main{max-width:1100px;margin:auto;padding:14px}
-.card{background:#122c52;border:1px solid #1e3f6e;border-radius:14px;padding:16px;margin:12px 0}
+.card{background:linear-gradient(180deg,#14315c,#10294e);border:1px solid #24497c;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.stat{background:#0e2547;border:1px solid #24497c;border-radius:14px;padding:14px}
+.stat b{font-size:24px;color:#f5b301;display:block}
+.stat span{color:#9db6d8;font-size:13px}
+.chip{display:inline-block;background:#1e3f6e;border-radius:20px;padding:3px 10px;margin:2px;font-size:13px}
+button:disabled{opacity:.55;cursor:wait}
 input,select,textarea,button{padding:11px;margin:4px;border-radius:10px;border:1px solid #2a4a7d;background:#0e2547;color:#fff;font:inherit}
 button{background:#f5b301;color:#1a1400;font-weight:700;cursor:pointer;border:0}
 button.ghost{background:#1e3f6e;color:#fff}button.danger{background:#b3261e;color:#fff}
@@ -35,7 +41,7 @@ a{color:#f5b301}
   <div class="row">
     <span id="conn"><span class="dot" id="dot"></span> <span id="connTxt">بيتحقق…</span></span>
     <span id="who"></span>
-    <button class="ghost" onclick="refreshAll()">تحديث</button>
+    <button class="ghost" id="refreshBtn" onclick="hardRefresh()">⟳ تحديث السيستم</button>
     <a href="/download"><button class="ghost" type="button">تنزيل البرنامج</button></a>
     <button class="danger" id="logoutBtn" style="display:none" onclick="logout()">خروج</button>
   </div>
@@ -97,14 +103,14 @@ a{color:#f5b301}
   <div id="tab-sites" class="tabpane" style="display:none">
     <div class="card">
       <h2>المواقع والمخططات</h2>
-      <div class="row" id="siteBtns"></div>
+      <div class="row" id="siteBtns"></div><div class="stats" id="siteStats"></div>
       <div class="row">
         <input id="building" placeholder="المبنى (مثال: Stable 03)" list="buildingList">
         <datalist id="buildingList"></datalist>
         <input id="band" placeholder="البند" value="إنشائي">
         <input id="search" placeholder="دوّر في المخططات…" oninput="renderDrawings()">
       </div>
-      <div id="drop">اسحب مخططات DWG / PDF / ZIP وحطّها هنا، أو
+      <div id="drop">اسحب مخططات DWG / PDF / ZIP وحطّها هنا — <b>السيستم هيكعّبها لوحده أول ما تترفع</b>، أو
         <label><u>اختار ملفات</u><input id="files" type="file" multiple accept=".dwg,.pdf,.zip,.dxf" hidden></label>
         <div class="muted">مخططات بس — الصور الشخصية لأ</div>
       </div>
@@ -115,7 +121,7 @@ a{color:#f5b301}
     </div>
 
     <div class="card">
-      <h2>التكعيب — سطور الحصر</h2>
+      <h2>التكعيب التلقائي — سطور الحصر</h2><p class="muted">أي مخطط يترفع السيستم بيقرأ جدوله ويكعّبه هنا لوحده: قواعد، رقاب، ميدا، عمود، سقف — خرسانة وشطر وتوتال. اللي مش مؤكد بيتلعّم للمراجعة.</p>
       <form id="takeoffForm" class="row">
         <select name="element" id="elementSel"></select>
         <input name="label" placeholder="الوصف (مثال: قاعدة ق1)">
@@ -177,7 +183,7 @@ async function api(path,opts={}){const r=await fetch(path,{credentials:'same-ori
 const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b)});
 
 /* الاتصال */
-async function ping(){try{await api('/api/health');$('dot').className='dot on';$('connTxt').textContent='متصل';}
+async function ping(){try{const h=await api('/api/health');if(h.version)document.title='سيستم محمد السيد — '+h.version;$('dot').className='dot on';$('connTxt').textContent='متصل';}
   catch{$('dot').className='dot';$('connTxt').textContent='غير متصل';}}
 setInterval(ping,15000);ping();
 addEventListener('online',ping);addEventListener('offline',ping);
@@ -207,14 +213,27 @@ $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   document.querySelectorAll('.tabpane').forEach(x=>x.style.display='none');
   $('tab-'+b.dataset.tab).style.display='';};
 
+async function hardRefresh(){const b=$('refreshBtn');b.disabled=true;b.textContent='⟳ بيحدّث…';
+  try{if('caches' in window){for(const k of await caches.keys())await caches.delete(k);}
+    if('serviceWorker' in navigator){for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();}
+    await fetch('/?v='+Date.now(),{cache:'no-store'});}catch{}
+  location.replace('/?v='+Date.now());}
 async function refreshAll(){ping();if(!me)return;
   state=await api('/api/state');me={username:state.username,admin:state.admin};
   renderSites();renderDrawings();renderTakeoff();renderAttendance();renderWarehouse();
   loadChat('hasr');loadChat('group');}
 const siteName=id=>(state.sites.find(s=>s.id===+id)||{}).name||'—';
 function renderSites(){
-  $('siteBtns').innerHTML=state.sites.map(s=>
-    `<button class="${s.id===curSite?'':'ghost'}" onclick="curSite=${s.id};renderSites();renderDrawings();renderTakeoff()">${esc(s.name)}</button>`).join('');
+  $('siteBtns').innerHTML=state.sites.map(s=>{
+    const n=state.drawings.filter(d=>d.siteId===s.id).length;
+    return `<button class="${s.id===curSite?'':'ghost'}" onclick="curSite=${s.id};renderSites();renderDrawings();renderTakeoff()">${esc(s.name)} (${n})</button>`;}).join('');
+  const sd=state.drawings.filter(d=>d.siteId===curSite),sr=state.takeoff.filter(r=>r.siteId===curSite);
+  const sum=k=>sr.reduce((a,r)=>a+(+r[k]||0),0).toFixed(3);
+  $('siteStats').innerHTML=
+    `<div class="stat"><b>${sd.length}</b><span>مخطط في ${esc(siteName(curSite))}</span></div>`+
+    `<div class="stat"><b>${sum('concrete')} م³</b><span>خرسانة متكعبة</span></div>`+
+    `<div class="stat"><b>${sum('formwork')} م²</b><span>شطر</span></div>`+
+    `<div class="stat"><b>${sr.filter(r=>r.needsReview).length}</b><span>سطر للمراجعة من ${sr.length}</span></div>`;
   document.querySelectorAll('.siteSelect').forEach(sel=>
     sel.innerHTML=state.sites.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join(''));
   $('elementSel').innerHTML=state.elements.map(e=>`<option>${e}</option>`).join('');
@@ -231,25 +250,31 @@ function renderDrawings(){if(!state)return;const q=($('search').value||'').toLow
   $('folders').textContent='مجلدات '+siteName(curSite)+': '+
     (Object.entries(folders).map(([k,v])=>k+' ('+v+')').join(' · ')||'فاضية لسه');
   $('drawings').innerHTML=list.map(d=>`<tr><td>${esc(d.fileName)}</td><td>${esc(siteName(d.siteId))}</td>
-    <td>${esc(d.building)}</td><td>${esc(d.band)}</td><td>${(d.size/1024).toFixed(1)}KB</td><td>${esc(d.by)}</td>
-    <td><a href="/api/drawings/${d.id}/download">تنزيل</a>
+    <td>${esc(d.building)}</td><td>${esc(d.band)}${d.takeoffStatus?'<br><span class="chip">'+esc(d.takeoffStatus)+(d.takeoffRows?' · '+d.takeoffRows+' سطر · '+d.takeoffConcrete+'م³':'')+'</span>':''}</td><td>${(d.size/1024).toFixed(1)}KB</td><td>${esc(d.by)}</td>
+    <td>${d.stored?'<button class="ghost" onclick="cubeDrawing('+d.id+')">كعّب</button>':''} <a href="/api/drawings/${d.id}/download">تنزيل</a>
     <button class="danger" onclick="delDrawing(${d.id})">مسح</button></td></tr>`).join('')
     ||'<tr><td colspan="7" class="muted">مافيش مخططات مطابقة</td></tr>';}
-async function uploadFiles(files){let ok=0;
+async function uploadFiles(files){let ok=0,cubed=0,conc=0,rev=0;
   for(const f of files){if(!/\.(dwg|pdf|zip|dxf)$/i.test(f.name)){
       $('uploadMsg').innerHTML='<span class="err">'+esc(f.name)+': مخططات بس (DWG/PDF/ZIP) — اترفض</span>';continue;}
     const buf=new Uint8Array(await f.arrayBuffer());let bin='';
     for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode(...buf.subarray(i,i+8192));
-    try{await post('/api/upload',{siteId:curSite,building:$('building').value,band:$('band').value,
-      fileName:f.name,dataBase64:btoa(bin)});ok++;}
+    try{const up=await post('/api/upload',{siteId:curSite,building:$('building').value,band:$('band').value,
+      fileName:f.name,dataBase64:btoa(bin)});ok++;
+      if(up.takeoff){cubed+=up.takeoff.rows;conc+=up.takeoff.concrete;rev+=up.takeoff.needsReview;}}
     catch(e){$('uploadMsg').innerHTML='<span class="err">'+esc(f.name)+': '+esc(e.message)+'</span>';}}
-  if(ok)$('uploadMsg').innerHTML='<span class="ok">اترفع '+ok+' مخطط على '+esc(siteName(curSite))+'</span>';
+  if(ok)$('uploadMsg').innerHTML='<span class="ok">اترفع '+ok+' مخطط على '+esc(siteName(curSite))+
+    ' واتكعّب تلقائيًا: '+cubed+' سطر · خرسانة '+conc.toFixed(3)+' م³'+(rev?' · '+rev+' للمراجعة':'')+'</span>';
   refreshAll();}
 const drop=$('drop');
 ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
 drop.addEventListener('drop',e=>uploadFiles(e.dataTransfer.files));
 $('files').onchange=e=>uploadFiles(e.target.files);
+async function cubeDrawing(id){try{const r=await post('/api/drawings/'+id+'/takeoff',{});
+  $('uploadMsg').innerHTML='<span class="ok">'+esc(r.takeoff.status)+': '+r.takeoff.rows+' سطر · خرسانة '+
+  r.takeoff.concrete+' م³ · شطر '+r.takeoff.formwork+' م²</span>';}catch(e){
+  $('uploadMsg').innerHTML='<span class="err">'+esc(e.message)+'</span>';}refreshAll();}
 async function delDrawing(id){if(confirm('تمسح المخطط ده؟')){await api('/api/drawings/'+id,{method:'DELETE'});refreshAll();}}
 
 /* التكعيب */
@@ -262,7 +287,7 @@ function renderTakeoff(){if(!state)return;
     ' · '+rows.filter(r=>r.needsReview).length+' سطر يحتاج مراجعة</h3>'+
     '<p class="muted">بالعنصر: '+Object.entries(byEl).map(([k,v])=>k+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>'+
     '<p class="muted">بالمبنى: '+Object.entries(byB).map(([k,v])=>esc(k)+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>';
-  $('takeoffRows').innerHTML=rows.map(r=>`<tr><td>${esc(r.building)}</td><td>${esc(r.element)}</td><td>${esc(r.label)}</td>
+  $('takeoffRows').innerHTML=rows.map(r=>`<tr><td>${esc(r.building)}</td><td>${esc(r.element)}</td><td>${esc(r.label)}${r.auto?'<br><span class="chip">تكعيب تلقائي'+(r.sourceFile?' · '+esc(r.sourceFile):'')+'</span>':''}</td>
     <td>${r.length}×${r.width}×${r.height}×${r.count}</td><td>${r.concrete}</td><td>${r.formwork}</td>
     <td>${r.needsReview?'<span class="warn">يحتاج مراجعة</span>':'<span class="ok">تمام</span>'}</td>
     <td><button class="ghost" onclick="toggleReview(${r.id},${!r.needsReview})">${r.needsReview?'اعتمد':'علّم مراجعة'}</button>

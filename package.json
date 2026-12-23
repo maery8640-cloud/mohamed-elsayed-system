@@ -1,8 +1,14 @@
 {
   "name": "mohamed-elsayed-system",
-  "version": "2.0.0",
+  "version": "5.0.0",
   "description": "سيستم محمد السيد — حصر كميات المواقع، مخططات، تمام ميداني، مستودع، شات",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
-  "optionalDependencies": { "pg": "^8.11.0" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "pg": "^8.11.0"
+  }
 }
