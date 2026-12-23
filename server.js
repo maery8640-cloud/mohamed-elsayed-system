@@ -82,7 +82,7 @@ const num=v=>{const n=parseFloat(v);return Number.isFinite(n)?n:0;};
 const round=(n,d=3)=>Math.round(n*10**d)/10**d;
 
 /* التكعيب: خرسانة = طول×عرض×ارتفاع×عدد (م³)
-   شدات: قواعد/رقاب/ميدا/عمود = جوانب 2×(طول+عرض)×ارتفاع×عدد (م²)
+   شطر: قواعد/رقاب/ميدا/عمود = جوانب 2×(طول+عرض)×ارتفاع×عدد (م²)
           سقف = بطن السقف طول×عرض×عدد (م²) — ويمكن تجاوزها يدويًا بحقل formwork */
 function calcRow(r){const L=num(r.length),W=num(r.width),H=num(r.height),C=num(r.count)||1;
   const autoForm=r.element==='سقف'?L*W*C:2*(L+W)*H*C;
@@ -133,7 +133,7 @@ function makeXlsx(rows){ // rows: مصفوفة صفوف، كل خلية نص أ�
     {name:'xl/worksheets/sheet1.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><sheetData>'+sheetRows+'</sheetData></worksheet>')}];
   return zipStore(files);}
 function takeoffTable(rows){const siteName=id=>(db.sites.find(s=>s.id===+id)||{}).name||'';
-  const head=['الموقع','المبنى','العنصر','الوصف','الطول (م)','العرض (م)','الارتفاع (م)','العدد','خرسانة (م³)','شدات (م²)','يحتاج مراجعة','ملاحظة','بواسطة'];
+  const head=['الموقع','المبنى','العنصر','الوصف','الطول (م)','العرض (م)','الارتفاع (م)','العدد','خرسانة (م³)','شطر (م²)','يحتاج مراجعة','ملاحظة','بواسطة'];
   const body=rows.map(r=>[siteName(r.siteId),r.building,r.element,r.label,r.length,r.width,r.height,r.count,
     r.concrete,r.formwork,r.needsReview?'نعم':'',r.note,r.by]);
   const t=totals(rows);

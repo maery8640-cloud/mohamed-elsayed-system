@@ -123,18 +123,18 @@ a{color:#f5b301}
         <input name="width" type="number" step="any" min="0" placeholder="عرض (م)" required>
         <input name="height" type="number" step="any" min="0" placeholder="ارتفاع (م)" required>
         <input name="count" type="number" step="any" min="1" value="1" placeholder="العدد">
-        <input name="formwork" type="number" step="any" min="0" placeholder="شدات يدوي (اختياري)">
+        <input name="formwork" type="number" step="any" min="0" placeholder="شطر يدوي (اختياري)">
         <label><input name="needsReview" type="checkbox"> يحتاج مراجعة</label>
         <input name="note" placeholder="ملاحظة">
         <button>ضيف السطر</button>
       </form>
-      <p class="muted">خرسانة = طول×عرض×ارتفاع×عدد (م³). شدات: جوانب 2×(طول+عرض)×ارتفاع×عدد، والسقف بطن السقف طول×عرض×عدد (م²) — أو اكتبها يدوي.</p>
+      <p class="muted">خرسانة = طول×عرض×ارتفاع×عدد (م³). شطر: جوانب 2×(طول+عرض)×ارتفاع×عدد، والسقف بطن السقف طول×عرض×عدد (م²) — أو اكتبها يدوي.</p>
       <div id="totals"></div>
       <div class="row">
         <button class="ghost" onclick="exportFile('xlsx')">تنزيل قالب Excel (XLSX)</button>
         <button class="ghost" onclick="exportFile('csv')">تنزيل CSV</button>
       </div>
-      <table><thead><tr><th>المبنى</th><th>العنصر</th><th>الوصف</th><th>ط×ع×ا×عدد</th><th>خرسانة م³</th><th>شدات م²</th><th>حالة</th><th></th></tr></thead>
+      <table><thead><tr><th>المبنى</th><th>العنصر</th><th>الوصف</th><th>ط×ع×ا×عدد</th><th>خرسانة م³</th><th>شطر م²</th><th>حالة</th><th></th></tr></thead>
       <tbody id="takeoffRows"></tbody></table>
     </div>
   </div>
@@ -258,7 +258,7 @@ function renderTakeoff(){if(!state)return;
   const sum=(list,k)=>list.reduce((a,r)=>a+r[k],0).toFixed(3);
   const byEl={},byB={};
   for(const r of rows){(byEl[r.element]=byEl[r.element]||[]).push(r);(byB[r.building||'بدون مبنى']=byB[r.building||'بدون مبنى']||[]).push(r);}
-  $('totals').innerHTML='<h3>توتال '+esc(siteName(curSite))+': خرسانة <b>'+sum(rows,'concrete')+' م³</b> · شدات <b>'+sum(rows,'formwork')+' م²</b>'+
+  $('totals').innerHTML='<h3>توتال '+esc(siteName(curSite))+': خرسانة <b>'+sum(rows,'concrete')+' م³</b> · شطر <b>'+sum(rows,'formwork')+' م²</b>'+
     ' · '+rows.filter(r=>r.needsReview).length+' سطر يحتاج مراجعة</h3>'+
     '<p class="muted">بالعنصر: '+Object.entries(byEl).map(([k,v])=>k+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>'+
     '<p class="muted">بالمبنى: '+Object.entries(byB).map(([k,v])=>esc(k)+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>';
