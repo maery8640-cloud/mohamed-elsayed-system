@@ -1,47 +1,157 @@
-const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const PORT=process.env.PORT||3000,ROOT=__dirname,DATA=path.join(ROOT,'data.json'),UP=path.join(ROOT,'uploads');
-fs.mkdirSync(UP,{recursive:true});
-let db=fs.existsSync(DATA)?JSON.parse(fs.readFileSync(DATA)):null;
-if(!db){db={users:[],sessions:{},invite:crypto.randomBytes(4).toString('hex').toUpperCase(),sites:['اتشيدي','الأوبروي','أمان سمر زون 2','فاهينا','البولو'].map((name,i)=>({id:i+1,name})),drawings:[],sheets:[]};save();}
-function save(){fs.writeFileSync(DATA,JSON.stringify(db,null,2));}
-function hash(p,s){return crypto.scryptSync(p,s,64).toString('hex');}
-function send(res,code,obj){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj));}
-function body(req){return new Promise(r=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch{r({})}});});}
-function user(req){const t=(req.headers.authorization||'').replace('Bearer ','');const id=db.sessions[t];return db.users.find(u=>u.id===id);}
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
-http.createServer(async(req,res)=>{
- const url=new URL(req.url,'http://x');
- if(url.pathname.startsWith('/api/')){
-  const b=req.method==='POST'?await body(req):{};
-  if(url.pathname==='/api/register'){
-   if(db.users.find(u=>u.username===b.username))return send(res,400,{error:'اسم المستخدم موجود'});
-   if(db.users.length&&b.invite!==db.invite)return send(res,400,{error:'كود دعوة الطقم غير صحيح'});
-   const salt=crypto.randomBytes(16).toString('hex');
-   const u={id:Date.now(),username:b.username,salt,pass:hash(b.password,salt),admin:db.users.length===0};
-   db.users.push(u);const t=crypto.randomBytes(32).toString('hex');db.sessions[t]=u.id;save();
-   return send(res,200,{token:t,username:u.username,admin:u.admin,invite:u.admin?db.invite:undefined});
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const ROOT = __dirname;
+const DATA = path.join(ROOT, 'data.json');
+const UPLOADS = path.join(ROOT, 'uploads');
+const PUBLIC = path.join(ROOT, 'public');
+
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+let db = null;
+if (fs.existsSync(DATA)) {
+  try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch (e) { db = null; }
+}
+if (!db) {
+  db = {
+    users: [],
+    sessions: {},
+    sites: ['اتشيدي', 'الأوبروي', 'أمان سمر زون 2', 'فاهينا', 'البولو'].map((name, i) => ({ id: i + 1, name })),
+    drawings: [],
+    sheets: []
+  };
+}
+db.users = db.users || [];
+db.sessions = db.sessions || {};
+db.sites = db.sites || [];
+db.drawings = db.drawings || [];
+db.sheets = db.sheets || [];
+delete db.invite;
+
+function save() { fs.writeFileSync(DATA, JSON.stringify(db, null, 2)); }
+function hash(password, salt) { return crypto.scryptSync(password, salt, 64).toString('hex'); }
+function send(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+function body(req) {
+  return new Promise(resolve => {
+    let data = '';
+    req.on('data', c => { data += c; });
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch (e) { resolve({}); } });
+  });
+}
+function currentUser(req) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  const id = db.sessions[token];
+  return db.users.find(u => u.id === id) || null;
+}
+function findUser(username) {
+  const name = String(username || '').trim().toLowerCase();
+  return db.users.find(u => String(u.username).trim().toLowerCase() === name) || null;
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml'
+};
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+
+  if (url.pathname.startsWith('/api/')) {
+    const b = req.method === 'POST' ? await body(req) : {};
+
+    if (url.pathname === '/api/register' && req.method === 'POST') {
+      const username = String(b.username || '').trim();
+      const password = String(b.password || '');
+      const confirmPassword = String(b.confirmPassword || '');
+      if (!username) return send(res, 400, { error: 'اكتب الإيميل أو اسم المستخدم' });
+      if (password.length < 4) return send(res, 400, { error: 'كلمة المرور قصيرة، اكتب 4 أحرف على الأقل' });
+      if (password !== confirmPassword) return send(res, 400, { error: 'كلمتا المرور غير متطابقتين' });
+      if (findUser(username)) return send(res, 400, { error: 'اسم المستخدم موجود، سجل الدخول بدل إنشاء حساب' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      const user = {
+        id: Date.now(),
+        username,
+        salt,
+        pass: hash(password, salt),
+        admin: db.users.length === 0
+      };
+      db.users.push(user);
+      save();
+      return send(res, 201, { ok: true, username: user.username, admin: user.admin, message: 'تم إنشاء الحساب بنجاح، سجل الدخول الآن' });
+    }
+
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const user = findUser(b.username);
+      if (!user || hash(String(b.password || ''), user.salt) !== user.pass) {
+        return send(res, 401, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      db.sessions[token] = user.id;
+      save();
+      return send(res, 200, { token, username: user.username, admin: user.admin });
+    }
+
+    if (url.pathname === '/api/logout' && req.method === 'POST') {
+      const token = (req.headers.authorization || '').replace('Bearer ', '');
+      delete db.sessions[token];
+      save();
+      return send(res, 200, { ok: true });
+    }
+
+    const user = currentUser(req);
+    if (!user) return send(res, 401, { error: 'سجل الدخول الأول' });
+
+    if (url.pathname === '/api/state') {
+      return send(res, 200, { sites: db.sites, drawings: db.drawings, sheets: db.sheets, username: user.username, admin: user.admin });
+    }
+
+    if (url.pathname === '/api/upload' && req.method === 'POST') {
+      const buf = Buffer.from(b.dataBase64 || '', 'base64');
+      if (!buf.length) return send(res, 400, { error: 'ملف فاضي' });
+      const safe = path.basename(b.fileName || 'drawing').replace(/[^\w.\- ]/g, '_');
+      const stored = Date.now() + '-' + safe;
+      fs.writeFileSync(path.join(UPLOADS, stored), buf);
+      const drawing = {
+        id: Date.now(),
+        siteId: +b.siteId,
+        building: b.building || '',
+        band: b.band || 'إنشائي',
+        fileName: b.fileName || safe,
+        stored,
+        by: user.username,
+        at: new Date().toISOString()
+      };
+      db.drawings.push(drawing);
+      save();
+      return send(res, 200, drawing);
+    }
+
+    if (url.pathname === '/api/sheet' && req.method === 'POST') {
+      const sheet = { id: Date.now(), siteId: +b.siteId, building: b.building || '', element: b.element || '', qty: +b.qty || 0, unit: b.unit || '', by: user.username, at: new Date().toISOString() };
+      db.sheets.push(sheet);
+      save();
+      return send(res, 200, sheet);
+    }
+
+    return send(res, 404, { error: 'مش موجود' });
   }
-  if(url.pathname==='/api/login'){
-   const u=db.users.find(x=>x.username===b.username);
-   if(!u||hash(b.password||'',u.salt)!==u.pass)return send(res,401,{error:'اسم المستخدم أو كلمة المرور غير صحيحة'});
-   const t=crypto.randomBytes(32).toString('hex');db.sessions[t]=u.id;save();
-   return send(res,200,{token:t,username:u.username,admin:u.admin,invite:u.admin?db.invite:undefined});
+
+  const file = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+  const filePath = path.join(PUBLIC, file);
+  if (!filePath.startsWith(PUBLIC) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('404');
   }
-  const u=user(req);if(!u)return send(res,401,{error:'سجل الدخول الأول'});
-  if(url.pathname==='/api/state')return send(res,200,{sites:db.sites,drawings:db.drawings,sheets:db.sheets,username:u.username,admin:u.admin,invite:u.admin?db.invite:undefined});
-  if(url.pathname==='/api/upload'){
-   const buf=Buffer.from(b.dataBase64||'','base64');
-   if(!buf.length)return send(res,400,{error:'ملف فاضي'});
-   const safe=path.basename(b.fileName||'drawing').replace(/[^\w.\- ]/g,'_');
-   const stored=Date.now()+'-'+safe;fs.writeFileSync(path.join(UP,stored),buf);
-   const d={id:Date.now(),siteId:+b.siteId,building:b.building||'',band:b.band||'إنشائي',fileName:b.fileName,stored,size:buf.length,by:u.username,at:new Date().toISOString()};
-   db.drawings.push(d);save();return send(res,200,d);
-  }
-  if(url.pathname==='/api/sheet'){const s={id:Date.now(),siteId:+b.siteId,building:b.building||'',element:b.element,kind:b.kind,rows:b.rows||[],by:u.username};db.sheets.push(s);save();return send(res,200,s);}
-  return send(res,404,{error:'مش موجود'});
- }
- let file=url.pathname==='/'?'index.html':url.pathname.slice(1);
- const fp=path.join(ROOT,'public',file);
- if(!fp.startsWith(path.join(ROOT,'public'))||!fs.existsSync(fp)){res.writeHead(404);return res.end('404');}
- res.writeHead(200,{'Content-Type':mime[path.extname(fp)]||'application/octet-stream'});fs.createReadStream(fp).pipe(res);
-}).listen(PORT,()=>console.log('Mohamed Elsayed System on',PORT));
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
+  fs.createReadStream(filePath).pipe(res);
+}).listen(PORT, () => console.log('Mohamed Elsayed System on', PORT));
