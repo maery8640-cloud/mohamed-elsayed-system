@@ -1,0 +1,29 @@
+name: unpack-v7
+on:
+  push:
+    paths:
+      - 'mohamed-elsayed-system-v7-seeded.zip'
+      - '.github/workflows/main.yml'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack package over repo root
+        run: |
+          set -e
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q mohamed-elsayed-system-v7-seeded.zip -d /tmp/pkg
+          SRC=$(find /tmp/pkg -maxdepth 2 -name server.js -printf '%h\n' | head -n1)
+          echo "source dir: $SRC"
+          test -n "$SRC"
+          rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'mohamed-elsayed-system-v7-seeded.zip' "$SRC"/ ./
+          rm -f mohamed-elsayed-system-v7-seeded.zip
+          rm -rf .github
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy v7 seeded package" || echo "nothing to commit"
+          git push
