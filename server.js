@@ -2,7 +2,7 @@
 /* سيستم محمد السيد — سيرفر مستقل بدون مكتبات خارجية (pg اختياري عند وجود DATABASE_URL) */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {autoTakeoff}=require('./auto-takeoff');
-const VERSION='5.0.0-auto-takeoff';
+const VERSION='8.0.0-building-templates';
 const PORT=process.env.PORT||3000, ROOT=__dirname;
 const DATA_DIR=process.env.DATA_DIR?path.resolve(process.env.DATA_DIR):ROOT;
 const DATA_FILE=path.join(DATA_DIR,'data.json'), UP_DIR=path.join(DATA_DIR,'uploads');
@@ -122,19 +122,28 @@ function zipStore(files){const locals=[],centrals=[];let offset=0;
   end.writeUInt32LE(central.length,12);end.writeUInt32LE(offset,16);
   return Buffer.concat([...locals,central,end]);}
 const xmlEsc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
-function makeXlsx(rows){ // rows: مصفوفة صفوف، كل خلية نص أو رقم
+function makeXlsxSheets(sheets){ // [{name,rows}] كل قالب شيت لوحده
   const colName=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-m-1)/26;}return s;};
-  const sheetRows=rows.map((r,ri)=>'<row r="'+(ri+1)+'">'+r.map((c,ci)=>{
-    const ref=colName(ci)+(ri+1);
-    return typeof c==='number'?`<c r="${ref}"><v>${c}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(c)}</t></is></c>`;
-  }).join('')+'</row>').join('');
+  const sheetXml=rows=>{const sheetRows=rows.map((r,ri)=>'<row r="'+(ri+1)+'">'+r.map((c,ci)=>{
+      const ref=colName(ci)+(ri+1);
+      return typeof c==='number'?`<c r="${ref}"><v>${c}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(c)}</t></is></c>`;
+    }).join('')+'</row>').join('');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><sheetData>'+sheetRows+'</sheetData></worksheet>';};
+  const safeName=n=>String(n||'قالب').replace(/[\\/?*\[\]:]/g,'-').slice(0,31)||'قالب';
+  const names=sheets.map((sh,i)=>{let n=safeName(sh.name),k=2;
+    while(sheets.slice(0,i).some(x=>safeName(x.name)===n))n=safeName(sh.name).slice(0,27)+' '+(k++);
+    return n;});
   const files=[
-    {name:'[Content_Types].xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')},
+    {name:'[Content_Types].xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+      sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>')},
     {name:'_rels/.rels',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')},
-    {name:'xl/workbook.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="حصر الكميات" sheetId="1" r:id="rId1"/></sheets></workbook>')},
-    {name:'xl/_rels/workbook.xml.rels',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')},
-    {name:'xl/worksheets/sheet1.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><sheetData>'+sheetRows+'</sheetData></worksheet>')}];
+    {name:'xl/workbook.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+
+      names.map((n,i)=>`<sheet name="${xmlEsc(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets></workbook>')},
+    {name:'xl/_rels/workbook.xml.rels',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+'</Relationships>')},
+    ...sheets.map((sh,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:Buffer.from(sheetXml(sh.rows))}))];
   return zipStore(files);}
+function makeXlsx(rows){return makeXlsxSheets([{name:'حصر الكميات',rows}]);}
 function takeoffTable(rows){const siteName=id=>(db.sites.find(s=>s.id===+id)||{}).name||'';
   const head=['الموقع','المبنى','العنصر','الوصف','الطول (م)','العرض (م)','الارتفاع (م)','العدد','خرسانة (م³)','شطر (م²)','يحتاج مراجعة','ملاحظة','بواسطة'];
   const body=rows.map(r=>[siteName(r.siteId),r.building,r.element,r.label,r.length,r.width,r.height,r.count,
@@ -143,6 +152,35 @@ function takeoffTable(rows){const siteName=id=>(db.sites.find(s=>s.id===+id)||{}
   body.push([]);body.push(['الإجمالي','','','','','','','',t.concrete,t.formwork,t.needsReview+' سطر للمراجعة','','']);
   for(const el of ELEMENTS)if(t.byElement[el])body.push(['إجمالي '+el,'','','','','','','',t.byElement[el].concrete,t.byElement[el].formwork,'','','']);
   return[head,...body];}
+
+/* قوالب الحصر بالتسلسل لكل مبنى: قواعد ← رقاب ← ميدا ← عمود ← سقف، كل قالب لوحده بالتفاصيل والشطر */
+const tplOf=r=>r.element==='عمود+رقبة'?'رقاب':(ELEMENTS.includes(r.element)?r.element:'قواعد');
+function templateSheet(rows,siteLabel,building,element){
+  const v=rows.filter(r=>(!building||(r.building||'بدون مبنى')===building)&&tplOf(r)===element);
+  const head=['م','الوصف','طول (م)','عرض (م)','ارتفاع (م)','العدد','خرسانة (م³)','شطر (م²)','يحتاج مراجعة','ملاحظة / مصدر اللوحة','بواسطة'];
+  const body=v.map((r,i)=>[i+1,r.label+(r.element!==element?' ('+r.element+')':''),r.length,r.width,r.height,r.count,
+    r.concrete,r.formwork,r.needsReview?'نعم':'',r.note||r.sourceFile||'',r.by]);
+  const t=totals(v);
+  return[['قالب '+element+(building?' — '+building:'')+' — '+siteLabel],
+    ['التسلسل: 1 قواعد ← 2 رقاب ← 3 ميدا ← 4 عمود ← 5 سقف'],
+    [],head,...body,[],
+    ['توتال قالب '+element,'','','','','',t.concrete,t.formwork,t.needsReview+' سطر للمراجعة','','']];}
+function templateSheets(rows,siteLabel,building,element){
+  const sheets=[];
+  const buildings=building?[building]:[...new Set(rows.map(r=>r.building||'بدون مبنى'))].sort();
+  const sumRows=[['ملخص قوالب الحصر — '+siteLabel+(building?' — '+building:'')],
+    ['التسلسل لكل مبنى: 1 قواعد ← 2 رقاب ← 3 ميدا ← 4 عمود ← 5 سقف'],[],
+    ['المبنى','القالب','عدد السطور','خرسانة (م³)','شطر (م²)','سطور للمراجعة']];
+  for(const b of buildings)for(const el of ELEMENTS){
+    const v=rows.filter(r=>(r.building||'بدون مبنى')===b&&tplOf(r)===el);const t=totals(v);
+    sumRows.push([b,'قالب '+el,t.rows,t.concrete,t.formwork,t.needsReview]);}
+  const all=totals(rows.filter(r=>!building||(r.building||'بدون مبنى')===building));
+  sumRows.push([],['الإجمالي','','',all.concrete,all.formwork,all.needsReview]);
+  sheets.push({name:'ملخص القوالب',rows:sumRows});
+  if(element){sheets.push({name:'قالب '+element,rows:templateSheet(rows,siteLabel,building,element)});return sheets;}
+  if(building){for(const el of ELEMENTS)sheets.push({name:'قالب '+el,rows:templateSheet(rows,siteLabel,building,el)});return sheets;}
+  for(const el of ELEMENTS)sheets.push({name:'قالب '+el,rows:templateSheet(rows,siteLabel,null,el)});
+  return sheets;}
 
 /* التكعيب التلقائي: أي مخطط يترفع السيستم نفسه يقراه ويكعّبه */
 function runAutoTakeoff(d,buf,username){
@@ -262,19 +300,25 @@ async function api(req,res,url){
     db.takeoff[i]=normRow({...db.takeoff[i],...b,id:db.takeoff[i].id},db.takeoff[i].by);save();
     return send(res,200,{row:db.takeoff[i]});}
 
-  /* تصدير قوالب الحصر */
+  /* تصدير قوالب الحصر: كل مبنى لوحده وجواه بالتسلسل قواعد ← رقاب ← ميدا ← عمود ← سقف */
   const exp=p.match(/^\/api\/export\/takeoff\.(csv|xlsx)$/);
   if(exp&&method==='GET'){let rows=db.takeoff;const siteId=url.searchParams.get('siteId');
+    const building=url.searchParams.get('building')||null,element=url.searchParams.get('element')||null;
     if(siteId)rows=rows.filter(r=>r.siteId===+siteId);
-    const table=takeoffTable(rows);
-    if(exp[1]==='csv'){const csv='﻿'+table.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+    const siteLabel=siteId?((db.sites.find(x=>x.id===+siteId)||{}).name||''):'كل المواقع';
+    const fname='قوالب-حصر-'+siteLabel+(building?'-'+building:'')+(element?'-قالب-'+element:'');
+    if(exp[1]==='csv'){let v=rows.filter(r=>(!building||(r.building||'بدون مبنى')===building)&&(!element||tplOf(r)===element));
+      v=[...v].sort((a,b)=>String(a.building).localeCompare(String(b.building),'ar')||
+        ELEMENTS.indexOf(tplOf(a))-ELEMENTS.indexOf(tplOf(b)));
+      const table=takeoffTable(v);
+      const csv='\uFEFF'+table.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
       res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8',
-        'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('حصر-الكميات.csv')});
+        'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(fname+'.csv')});
       return res.end(csv);}
-    const xlsx=makeXlsx(table);
+    const xlsx=makeXlsxSheets(templateSheets(rows,siteLabel,building,element));
     res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Length':xlsx.length,
-      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('حصر-الكميات.xlsx')});
+      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(fname+'.xlsx')});
     return res.end(xlsx);}
 
   /* الشات: channel=hasr (شغل الحصر) أو group (الجماعي) */

@@ -50,6 +50,16 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#e5484d;vertical-align:middle}.dot.on{background:#30a46c}
 .err{color:#ff9d97}.ok{color:#7ee2a8}.muted{color:#9db6d8}a{color:#f5b301}
 .siteBtns button{min-width:150px;padding:16px}
+.bldg{background:#0e2547;border:1px solid #2a4a7d;border-radius:16px;margin:14px 0;overflow:hidden}
+.bldg>summary{cursor:pointer;padding:16px;font-size:18px;font-weight:800;background:linear-gradient(90deg,#4a1024,#10294e);list-style:none}
+.bldg>summary::-webkit-details-marker{display:none}
+.bldgBody{padding:12px}
+.tpl{background:#10294e;border:1px solid #c9a22766;border-radius:14px;margin:12px 0;overflow:hidden}
+.tplHead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 14px;background:linear-gradient(90deg,#3a2c10,#14315c)}
+.tplHead b{font-size:17px}.tplNo{background:#f5b301;color:#1a1400;border-radius:50%;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;margin-inline-end:6px}
+.tplBody{overflow-x:auto}.tplBody table{min-width:760px}
+.tplTotal td{background:#0a1e38;font-weight:800;color:#f5b301}
+.seq{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.seq span{background:#1e3f6e;border:1px solid #c9a22766;border-radius:20px;padding:5px 12px;font-size:13px}
 @media(max-width:800px){#appView{grid-template-columns:1fr}.sidebar{position:static}nav.tabs{flex-direction:row;flex-wrap:wrap}nav.tabs button{flex:1;min-width:130px;text-align:center}}
 @media(max-width:640px){input,select{max-width:46vw}table{font-size:12px}.hero h2{font-size:21px}}
 </style></head><body>
@@ -159,7 +169,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
     </div>
 
     <div class="card">
-      <h2>التكعيب التلقائي — سطور الحصر</h2><p class="muted">أي مخطط يترفع السيستم بيقرأ جدوله ويكعّبه هنا لوحده: قواعد، رقاب، ميدا، عمود، سقف — خرسانة وشطر وتوتال. اللي مش مؤكد بيتلعّم للمراجعة.</p>
+      <h2>قوالب الحصر — كل مبنى لوحده بالتسلسل</h2>
+      <p class="muted">افتح المبنى هتلاقي قوالب الحصر بالترتيب، كل قالب لوحده بالتفاصيل والشطر:</p>
+      <div class="seq"><span>1️⃣ قالب القواعد</span><span>⬅️</span><span>2️⃣ قالب الرقاب</span><span>⬅️</span><span>3️⃣ قالب الميدا</span><span>⬅️</span><span>4️⃣ قالب العمود</span><span>⬅️</span><span>5️⃣ قالب السقف</span></div>
+      <p class="muted">أي مخطط يترفع السيستم بيقرأ جدوله ويكعّبه لوحده ويحط كل سطر في قالب العنصر بتاعه جوه مبناه. اللي مش مؤكد بيتلعّم للمراجعة من غير تخمين.</p>
+      <div class="row">
+        <input id="tplSearch" placeholder="دوّر على مبنى…" oninput="renderTakeoff()" style="flex:1">
+        <button class="ghost" onclick="exportFile('xlsx')">تنزيل قوالب الموقع Excel (قالب لكل عنصر)</button>
+        <button class="ghost" onclick="exportFile('csv')">تنزيل CSV</button>
+      </div>
+      <div id="totals"></div>
+      <div id="buildingTemplates"></div>
+      <h3>إضافة سطر يدوي في قالب</h3>
+      <p class="muted">اختار المبنى من خانة «المبنى» فوق، واختار العنصر، والسطر هيظهر في قالب العنصر جوه المبنى ده.</p>
       <form id="takeoffForm" class="row">
         <select name="element" id="elementSel"></select>
         <input name="label" placeholder="الوصف (مثال: قاعدة ق1)">
@@ -170,16 +192,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px;borde
         <input name="formwork" type="number" step="any" min="0" placeholder="شطر يدوي (اختياري)">
         <label><input name="needsReview" type="checkbox"> يحتاج مراجعة</label>
         <input name="note" placeholder="ملاحظة">
-        <button>ضيف السطر</button>
+        <button>ضيف السطر في القالب</button>
       </form>
-      <p class="muted">خرسانة = طول×عرض×ارتفاع×عدد (م³). شطر: جوانب 2×(طول+عرض)×ارتفاع×عدد، والسقف بطن السقف طول×عرض×عدد (م²) — أو اكتبها يدوي.</p>
-      <div id="totals"></div>
-      <div class="row">
-        <button class="ghost" onclick="exportFile('xlsx')">تنزيل قالب Excel (XLSX)</button>
-        <button class="ghost" onclick="exportFile('csv')">تنزيل CSV</button>
-      </div>
-      <table><thead><tr><th>المبنى</th><th>العنصر</th><th>الوصف</th><th>ط×ع×ا×عدد</th><th>خرسانة م³</th><th>شطر م²</th><th>حالة</th><th></th></tr></thead>
-      <tbody id="takeoffRows"></tbody></table>
+      <p class="muted">خرسانة = طول×عرض×ارتفاع×عدد (م³). شطر القواعد والرقاب والميدا والعمود = جوانب 2×(طول+عرض)×ارتفاع×عدد (م²)، وشطر السقف = بطن السقف طول×عرض×عدد (م²) — أو اكتب الشطر يدوي.</p>
     </div>
   </div>
 
@@ -316,30 +331,74 @@ async function cubeDrawing(id){try{const r=await post('/api/drawings/'+id+'/take
   $('uploadMsg').innerHTML='<span class="err">'+esc(e.message)+'</span>';}refreshAll();}
 async function delDrawing(id){if(confirm('تمسح المخطط ده؟')){await api('/api/drawings/'+id,{method:'DELETE'});refreshAll();}}
 
-/* التكعيب */
+/* قوالب الحصر: كل مبنى لوحده، وجواه بالتسلسل قواعد ← رقاب ← ميدا ← عمود ← سقف */
+const TPL_ORDER=['قواعد','رقاب','ميدا','عمود','سقف'];
+const tplOf=r=>r.element==='عمود+رقبة'?'رقاب':(TPL_ORDER.includes(r.element)?r.element:'قواعد');
+let openBuildings=new Set();
 function renderTakeoff(){if(!state)return;
   const rows=state.takeoff.filter(r=>r.siteId===curSite);
-  const sum=(list,k)=>list.reduce((a,r)=>a+r[k],0).toFixed(3);
-  const byEl={},byB={};
-  for(const r of rows){(byEl[r.element]=byEl[r.element]||[]).push(r);(byB[r.building||'بدون مبنى']=byB[r.building||'بدون مبنى']||[]).push(r);}
-  $('totals').innerHTML='<h3>توتال '+esc(siteName(curSite))+': خرسانة <b>'+sum(rows,'concrete')+' م³</b> · شطر <b>'+sum(rows,'formwork')+' م²</b>'+
-    ' · '+rows.filter(r=>r.needsReview).length+' سطر يحتاج مراجعة</h3>'+
-    '<p class="muted">بالعنصر: '+Object.entries(byEl).map(([k,v])=>k+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>'+
-    '<p class="muted">بالمبنى: '+Object.entries(byB).map(([k,v])=>esc(k)+' '+sum(v,'concrete')+'م³/'+sum(v,'formwork')+'م²').join(' · ')+'</p>';
-  $('takeoffRows').innerHTML=rows.map(r=>`<tr><td>${esc(r.building)}</td><td>${esc(r.element)}</td><td>${esc(r.label)}${r.auto?'<br><span class="chip">تكعيب تلقائي'+(r.sourceFile?' · '+esc(r.sourceFile):'')+'</span>':''}</td>
-    <td>${r.length}×${r.width}×${r.height}×${r.count}</td><td>${r.concrete}</td><td>${r.formwork}</td>
-    <td>${r.needsReview?'<span class="warn">يحتاج مراجعة</span>':'<span class="ok">تمام</span>'}</td>
-    <td><button class="ghost" onclick="toggleReview(${r.id},${!r.needsReview})">${r.needsReview?'اعتمد':'علّم مراجعة'}</button>
-    <button class="danger" onclick="delRow(${r.id})">مسح</button></td></tr>`).join('')
-    ||'<tr><td colspan="8" class="muted">مافيش سطور تكعيب في الموقع ده لسه</td></tr>';}
+  const sum=(list,k)=>list.reduce((a,r)=>a+(+r[k]||0),0);
+  const fmt=n=>(Math.round(n*1000)/1000).toFixed(3);
+  $('totals').innerHTML='<h3>توتال '+esc(siteName(curSite))+': خرسانة <b>'+fmt(sum(rows,'concrete'))+' م³</b> · شطر <b>'+fmt(sum(rows,'formwork'))+' م²</b>'+
+    ' · '+rows.length+' سطر · '+rows.filter(r=>r.needsReview).length+' سطر يحتاج مراجعة</h3>'+
+    '<p class="muted">بالقالب: '+TPL_ORDER.map(el=>{const v=rows.filter(r=>tplOf(r)===el);
+      return 'قالب '+el+' '+fmt(sum(v,'concrete'))+'م³ / شطر '+fmt(sum(v,'formwork'))+'م² ('+v.length+' سطر)';}).join(' · ')+'</p>';
+  const q=($('tplSearch')?.value||'').trim().toLowerCase();
+  const names=new Set();
+  for(const r of rows)names.add(r.building||'بدون مبنى');
+  for(const d of state.drawings.filter(d=>d.siteId===curSite))if(d.building)names.add(d.building);
+  for(const b of state.buildings.filter(b=>b.siteId===curSite))names.add(b.name);
+  let buildings=[...names].sort((a,b)=>a.localeCompare(b,'ar'));
+  if(q)buildings=buildings.filter(b=>b.toLowerCase().includes(q));
+  if(!buildings.length){$('buildingTemplates').innerHTML='<p class="muted">مافيش مباني في الموقع ده لسه</p>';return;}
+  $('buildingTemplates').innerHTML=buildings.map((bname,bi)=>{
+    const brows=rows.filter(r=>(r.building||'بدون مبنى')===bname);
+    const open=openBuildings.has(curSite+'|'+bname)||(q&&buildings.length<=3);
+    const templates=TPL_ORDER.map((el,i)=>{
+      const v=brows.filter(r=>tplOf(r)===el);
+      const body=v.map((r,ri)=>`<tr><td>${ri+1}</td><td>${esc(r.label)}${r.element!==el?'<br><span class="chip">'+esc(r.element)+'</span>':''}${r.auto?'<br><span class="chip">تكعيب تلقائي'+(r.sourceFile?' · '+esc(r.sourceFile):'')+'</span>':''}</td>
+        <td>${r.length}</td><td>${r.width}</td><td>${r.height}</td><td>${r.count}</td>
+        <td>${r.concrete}</td><td>${r.formwork}</td>
+        <td>${r.needsReview?'<span class="warn">يحتاج مراجعة</span>':'<span class="ok">تمام</span>'}</td>
+        <td class="muted">${esc(r.note||'')}</td>
+        <td><button class="ghost" onclick="toggleReview(${r.id},${!r.needsReview})">${r.needsReview?'اعتمد':'علّم مراجعة'}</button>
+        <button class="danger" onclick="delRow(${r.id})">مسح</button></td></tr>`).join('')
+        ||'<tr><td colspan="11" class="muted">قالب '+el+' لسه فاضي في المبنى ده — أول ما يترفع مخطط '+el+' أو تضيف سطر يدوي هيظهر هنا بالتفاصيل والشطر.</td></tr>';
+      return `<div class="tpl"><div class="tplHead">
+        <b><span class="tplNo">${i+1}</span>قالب ${el} — ${esc(bname)}</b>
+        <span>خرسانة <b>${fmt(sum(v,'concrete'))} م³</b> · شطر <b>${fmt(sum(v,'formwork'))} م²</b> · ${v.length} سطر${v.some(r=>r.needsReview)?' · '+v.filter(r=>r.needsReview).length+' للمراجعة':''}</span>
+        <button class="ghost" onclick="exportFile('xlsx',${JSON.stringify(bname)},'${el}')">تنزيل قالب ${el} Excel</button></div>
+        <div class="tplBody"><table><thead><tr><th>م</th><th>الوصف</th><th>طول (م)</th><th>عرض (م)</th><th>ارتفاع (م)</th><th>العدد</th><th>خرسانة م³</th><th>شطر م²</th><th>حالة</th><th>ملاحظة / مصدر اللوحة</th><th></th></tr></thead>
+        <tbody>${body}
+        <tr class="tplTotal"><td colspan="6">توتال قالب ${el} — ${esc(bname)}</td><td>${fmt(sum(v,'concrete'))}</td><td>${fmt(sum(v,'formwork'))}</td><td colspan="3"></td></tr>
+        </tbody></table></div></div>`;}).join('');
+    return `<details class="bldg" ${open?'open':''} ontoggle="toggleBuilding(this,${JSON.stringify(bname)})">
+      <summary>🏢 ${esc(bname)} <span class="muted" style="font-size:14px">— خرسانة ${fmt(sum(brows,'concrete'))} م³ · شطر ${fmt(sum(brows,'formwork'))} م² · ${brows.length} سطر · دوس عشان تفتح القوالب بالتسلسل: قواعد ← رقاب ← ميدا ← عمود ← سقف</span></summary>
+      <div class="bldgBody">
+      <div class="row"><button class="ghost" onclick="exportFile('xlsx',${JSON.stringify(bname)})">تنزيل قوالب المبنى كله Excel (5 قوالب بالتسلسل)</button>
+      <button class="ghost" onclick="pickBuilding(${JSON.stringify(bname)})">اختار المبنى ده للإضافة/الرفع</button></div>
+      ${templates}
+      <div class="tpl"><div class="tplHead"><b>توتال المبنى — ${esc(bname)}</b>
+      <span>خرسانة <b>${fmt(sum(brows,'concrete'))} م³</b> · شطر <b>${fmt(sum(brows,'formwork'))} م²</b></span></div></div>
+      </div></details>`;}).join('');}
+function toggleBuilding(el,bname){const k=curSite+'|'+bname;
+  if(el.open)openBuildings.add(k);else openBuildings.delete(k);}
+function pickBuilding(bname){$('building').value=bname;
+  $('uploadMsg').innerHTML='<span class="ok">المبنى المختار: '+esc(bname)+' — ارفع مخططه أو ضيف سطر في قالبه.</span>';
+  window.scrollTo({top:0,behavior:'smooth'});}
 $('takeoffForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
+  if(!$('building').value.trim()){alert('اكتب اسم المبنى في خانة المبنى فوق الأول، أو دوس «اختار المبنى ده» جوه المبنى.');return;}
   await post('/api/takeoff',{siteId:curSite,building:$('building').value,element:f.get('element'),
     label:f.get('label'),length:f.get('length'),width:f.get('width'),height:f.get('height'),
     count:f.get('count'),formwork:f.get('formwork')||undefined,needsReview:f.get('needsReview')==='on',note:f.get('note')});
+  openBuildings.add(curSite+'|'+$('building').value.trim());
   e.target.reset();e.target.count.value=1;refreshAll();};
 async function toggleReview(id,val){await api('/api/takeoff/'+id,{method:'PUT',body:JSON.stringify({needsReview:val})});refreshAll();}
 async function delRow(id){if(confirm('تمسح السطر؟')){await api('/api/takeoff/'+id,{method:'DELETE'});refreshAll();}}
-function exportFile(kind){location.href='/api/export/takeoff.'+kind+'?siteId='+curSite;}
+function exportFile(kind,building,element){let u='/api/export/takeoff.'+kind+'?siteId='+curSite;
+  if(building)u+='&building='+encodeURIComponent(building);
+  if(element)u+='&element='+encodeURIComponent(element);
+  location.href=u;}
 
 /* الشات */
 async function loadChat(ch){if(!me)return;try{const msgs=await api('/api/chat?channel='+ch);
