@@ -1,0 +1,20 @@
+# إعدادات نشر Render — راجع README قبل التفعيل (التخزين الدائم ترقية مدفوعة)
+services:
+  - type: web
+    name: mohamed-elsayed-system
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # اختار طريقة تخزين دائم واحدة (شوف README):
+      # أ) قرص دائم: فعّل الـdisk اللي تحت وخلي DATA_DIR=/var/data
+      - key: DATA_DIR
+        value: /var/data
+      # ب) أو Postgres: امسح DATA_DIR وحط DATABASE_URL من قاعدة البيانات
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1

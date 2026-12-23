@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تنزيل برنامج سيستم محمد السيد</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<style>body{font-family:system-ui,Tahoma,sans-serif;background:#0b1f3a;color:#eef3fb;margin:0;padding:20px}
+main{max-width:760px;margin:auto}.card{background:#122c52;border:1px solid #1e3f6e;border-radius:14px;padding:18px;margin:14px 0}
+button{background:#f5b301;color:#1a1400;font-weight:700;border:0;border-radius:10px;padding:14px 22px;font-size:17px;cursor:pointer}
+a{color:#f5b301}ol{line-height:2}.muted{color:#9db6d8}</style></head><body><main>
+<h1>تنزيل برنامج سيستم محمد السيد</h1>
+
+<div class="card"><h2>أندرويد — ملف البرنامج (APK)</h2>
+<p id="apkState">بنفحص وجود ملف البرنامج…</p>
+<a href="/app.apk"><button type="button">نزّل البرنامج للأندرويد</button></a>
+<ol>
+<li>دوس «نزّل البرنامج» واستنى التنزيل يخلص.</li>
+<li>افتح الملف اللي نزل (من إشعار التنزيل أو مجلد التنزيلات).</li>
+<li>لو الموبايل سألك عن «السماح بالتثبيت من مصادر غير معروفة» أو «تثبيت تطبيقات غير معروفة»، وافق للمتصفح اللي نزّلت منه — ده طبيعي لأي برنامج بره متجر جوجل.</li>
+<li>دوس «تثبيت»، وبعد ما يخلص افتح «سيستم محمد السيد» وسجّل دخول بحسابك (أو اعمل حساب جديد).</li>
+</ol>
+<p class="muted">لو الزر نزّل صفحة مكتوب فيها إن الملف لسه ما اترفعش، يبقى نسخة الـAPK لسه ما اتجهزتش على السيرفر — استخدم طريقة التثبيت من المتصفح اللي تحت، هي نفس البرنامج.</p>
+</div>
+
+<div class="card"><h2>أندرويد — تثبيت من المتصفح (من غير ملف)</h2>
+<ol>
+<li>افتح رابط السيستم في متصفح كروم على الموبايل.</li>
+<li>دوس على التلات نقط فوق، واختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</li>
+<li>هيظهر أيقونة «محمد السيد» على الشاشة، افتحها وسجّل دخول — الدخول بيتحفظ على الجهاز.</li>
+</ol></div>
+
+<div class="card"><h2>آيفون — بصراحة</h2>
+<p>الآيفون ما بيقبلش ملفات APK خالص (دي بتاعة أندرويد بس)، وبرنامج آيفون حقيقي لازم يعدّي على متجر آبل بحساب مطوّر مدفوع من آبل. اللي شغال دلوقتي على الآيفون هو التثبيت من المتصفح، وهو نفس السيستم بالظبط:</p>
+<ol>
+<li>افتح رابط السيستم في متصفح سفاري (لازم سفاري، مش كروم).</li>
+<li>دوس زر المشاركة (المربع اللي طالع منه سهم لفوق).</li>
+<li>انزل واختار «إضافة إلى الشاشة الرئيسية» (Add to Home Screen) وبعدين «إضافة».</li>
+<li>هيظهر أيقونة «محمد السيد» على الشاشة، افتحها وسجّل دخول — الدخول بيتحفظ.</li>
+</ol></div>
+
+<p><a href="/">رجوع للسيستم</a></p>
+<script>
+fetch('/app.apk',{method:'HEAD'}).then(r=>{
+  document.getElementById('apkState').textContent=r.ok
+    ?'ملف البرنامج جاهز للتنزيل.'
+    :'ملف الـAPK لسه ما اترفعش على السيرفر — استخدم التثبيت من المتصفح تحت لحد ما يجهز.';
+}).catch(()=>{document.getElementById('apkState').textContent='مش قادر أفحص دلوقتي — جرّب الزر.';});
+</script>
+</main></body></html>

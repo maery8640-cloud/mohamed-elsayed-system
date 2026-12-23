@@ -1,194 +1,309 @@
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const zlib = require('zlib');
+'use strict';
+/* سيستم محمد السيد — سيرفر مستقل بدون مكتبات خارجية (pg اختياري عند وجود DATABASE_URL) */
+const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
+const PORT=process.env.PORT||3000, ROOT=__dirname;
+const DATA_DIR=process.env.DATA_DIR?path.resolve(process.env.DATA_DIR):ROOT;
+const DATA_FILE=path.join(DATA_DIR,'data.json'), UP_DIR=path.join(DATA_DIR,'uploads');
+const LEGACY_DATA=path.join(ROOT,'data.json'), LEGACY_UP=path.join(ROOT,'uploads');
+const SITES=['اتشيدي','الأوبروي','أمان سمر زون 2','فاهينا','البولو'];
+const ELEMENTS=['قواعد','رقاب','ميدا','عمود','سقف'];
+const ALLOWED_EXT=['.dwg','.pdf','.zip','.dxf'];
+const SESSION_DAYS=180;
 
-const PORT = process.env.PORT || 3000;
-const ROOT = __dirname;
-const DATA = path.join(ROOT, 'data.json');
-const UPLOADS = path.join(ROOT, 'uploads');
-const PUBLIC = path.join(ROOT, 'public');
-const SESSION_DAYS = 180;
-const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
-fs.mkdirSync(UPLOADS, { recursive: true });
+function emptyDb(){return{users:[],sessions:{},sites:SITES.map((name,i)=>({id:i+1,name})),
+  buildings:[],drawings:[],takeoff:[],chat:[],attendance:[],warehouse:[],sheets:[]};}
+function migrate(db){const d=Object.assign(emptyDb(),db||{});delete d.invite;
+  if(!d.sites||!d.sites.length)d.sites=emptyDb().sites;
+  for(const k of['users','buildings','drawings','takeoff','chat','attendance','warehouse','sheets'])if(!Array.isArray(d[k]))d[k]=[];
+  if(!d.sessions||typeof d.sessions!=='object')d.sessions={};
+  for(const s of d.sheets||[]){for(const r of s.rows||[])d.takeoff.push(normRow({siteId:s.siteId,building:s.building,
+    element:s.element||'قواعد',label:r.label||'',length:r.length,width:r.width,height:r.height,count:r.count,
+    needsReview:true,note:'منقول من قالب قديم — يحتاج مراجعة',by:s.by}));}
+  d.sheets=[];return d;}
 
-let db = null;
-if (fs.existsSync(DATA)) { try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch (e) { db = null; } }
-if (!db) db = { users: [], sessions: {}, sites: [], drawings: [], sheets: [] };
-if (!db.sites || !db.sites.length) db.sites = ['اتشيدي', 'الأوبروي', 'أمان سمر زون 2', 'فاهينا', 'البولو'].map((name, i) => ({ id: i + 1, name }));
-for (const key of ['users', 'drawings', 'sheets', 'messages', 'reports', 'warehouse']) db[key] = db[key] || [];
-db.sessions = db.sessions || {};
-delete db.invite;
-
-function save() { fs.writeFileSync(DATA, JSON.stringify(db, null, 2)); }
-function hash(password, salt) { return crypto.scryptSync(password, salt, 64).toString('hex'); }
-function send(res, code, obj, headers) { res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, headers || {})); res.end(JSON.stringify(obj)); }
-function body(req) { return new Promise(resolve => { let data = ''; req.on('data', c => { data += c; }); req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch (e) { resolve({}); } }); }); }
-function sessionToken(req) {
-  const auth = (req.headers.authorization || '').replace('Bearer ', '').trim();
-  if (auth) return auth;
-  for (const part of String(req.headers.cookie || '').split(';')) {
-    const eq = part.indexOf('=');
-    if (eq > 0 && part.slice(0, eq).trim() === 'session') return decodeURIComponent(part.slice(eq + 1).trim());
+/* التخزين: Postgres لو DATABASE_URL موجود، وإلا ملف في DATA_DIR */
+let db=emptyDb(), pgPool=null, saveTimer=null, saveChain=Promise.resolve();
+async function initStorage(){
+  if(process.env.DATABASE_URL){
+    let pg; try{pg=require('pg');}catch(e){console.error('DATABASE_URL موجود لكن مكتبة pg مش مثبّتة. شغّل: npm install');process.exit(1);}
+    pgPool=new pg.Pool({connectionString:process.env.DATABASE_URL,
+      ssl:/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL)?false:{rejectUnauthorized:false}});
+    await pgPool.query('CREATE TABLE IF NOT EXISTS app_state(id INT PRIMARY KEY,data JSONB NOT NULL)');
+    await pgPool.query('CREATE TABLE IF NOT EXISTS app_files(stored TEXT PRIMARY KEY,data BYTEA NOT NULL)');
+    const r=await pgPool.query('SELECT data FROM app_state WHERE id=1');
+    if(r.rows.length)db=migrate(r.rows[0].data);
+    else{const src=fs.existsSync(DATA_FILE)?DATA_FILE:(fs.existsSync(LEGACY_DATA)?LEGACY_DATA:null);
+      db=migrate(src?JSON.parse(fs.readFileSync(src,'utf8')):null);await persistNow();}
+    console.log('التخزين: Postgres (DATABASE_URL)');
+  }else{
+    fs.mkdirSync(UP_DIR,{recursive:true});
+    if(fs.existsSync(DATA_FILE))db=migrate(JSON.parse(fs.readFileSync(DATA_FILE,'utf8')));
+    else if(fs.existsSync(LEGACY_DATA)){db=migrate(JSON.parse(fs.readFileSync(LEGACY_DATA,'utf8')));await persistNow();
+      console.log('اترحّلت البيانات القديمة إلى',DATA_FILE);}
+    else await persistNow();
+    console.log('التخزين: ملف في',DATA_DIR,process.env.DATA_DIR?'(DATA_DIR)':'(المجلد الحالي — على Render لازم قرص دائم أو Postgres)');
   }
-  return '';
 }
-function sessionCookie(token, remember) {
-  const parts = ['session=' + encodeURIComponent(token), 'Path=/', 'HttpOnly', 'SameSite=Lax'];
-  if (remember) parts.push('Max-Age=' + Math.floor(SESSION_MS / 1000));
-  if (process.env.RENDER) parts.push('Secure');
-  return parts.join('; ');
+async function persistNow(){
+  if(pgPool){await pgPool.query('INSERT INTO app_state(id,data) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=$1',[JSON.stringify(db)]);return;}
+  fs.mkdirSync(DATA_DIR,{recursive:true});
+  const tmp=DATA_FILE+'.tmp';fs.writeFileSync(tmp,JSON.stringify(db,null,2));fs.renameSync(tmp,DATA_FILE);
 }
-function currentUser(req) {
-  const token = sessionToken(req);
-  const session = db.sessions[token];
-  if (!session) return null;
-  const userId = typeof session === 'object' ? session.userId : session;
-  if (typeof session === 'object' && session.expiresAt && Date.now() > session.expiresAt) { delete db.sessions[token]; save(); return null; }
-  return db.users.find(u => u.id === userId) || null;
-}
-function findUser(username) { const name = String(username || '').trim().toLowerCase(); return db.users.find(u => String(u.username).trim().toLowerCase() === name) || null; }
+function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveChain=saveChain.then(persistNow).catch(e=>console.error('save:',e.message));},50);}
+async function storeFile(stored,buf){
+  if(pgPool){await pgPool.query('INSERT INTO app_files(stored,data) VALUES($1,$2) ON CONFLICT(stored) DO UPDATE SET data=$2',[stored,buf]);return;}
+  fs.mkdirSync(UP_DIR,{recursive:true});fs.writeFileSync(path.join(UP_DIR,stored),buf);}
+async function readStoredFile(stored){
+  if(pgPool){const r=await pgPool.query('SELECT data FROM app_files WHERE stored=$1',[stored]);return r.rows.length?r.rows[0].data:null;}
+  for(const dir of[UP_DIR,LEGACY_UP]){const p=path.join(dir,stored);if(fs.existsSync(p))return fs.readFileSync(p);}
+  return null;}
+async function deleteStoredFile(stored){
+  if(pgPool){await pgPool.query('DELETE FROM app_files WHERE stored=$1',[stored]);return;}
+  const p=path.join(UP_DIR,stored);if(fs.existsSync(p))fs.unlinkSync(p);}
 
-function crc32(buf) {
-  let table = crc32.table;
-  if (!table) { table = crc32.table = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } }
-  let crc = 0xffffffff;
-  for (const byte of buf) crc = table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-function pngChunk(type, data) {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-  const bodyBuf = Buffer.concat([Buffer.from(type), data]);
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(bodyBuf));
-  return Buffer.concat([len, bodyBuf, crc]);
-}
-function iconPng(size) {
-  const rows = [];
-  for (let y = 0; y < size; y++) {
-    const row = Buffer.alloc(1 + size * 4);
-    for (let x = 0; x < size; x++) {
-      const border = x < size * 0.06 || y < size * 0.06 || x > size * 0.94 || y > size * 0.94;
-      const tower = x > size * 0.38 && x < size * 0.62 && y > size * 0.22 && y < size * 0.82;
-      const roof = y > size * 0.16 && y < size * 0.24 && x > size * 0.32 && x < size * 0.68;
-      const color = border || roof ? [245, 179, 1, 255] : tower ? [255, 255, 255, 255] : [74, 10, 26, 255];
-      row.set(color, 1 + x * 4);
-    }
-    rows.push(row);
+const uid=()=>Date.now()*1000+Math.floor(Math.random()*1000);
+const hash=(p,s)=>crypto.scryptSync(String(p),s,64).toString('hex');
+function send(res,code,obj,headers){res.writeHead(code,Object.assign({'Content-Type':'application/json; charset=utf-8'},headers||{}));res.end(JSON.stringify(obj));}
+function readBody(req){return new Promise((resolve,reject)=>{const chunks=[];let size=0;
+  req.on('data',c=>{size+=c.length;if(size>80*1024*1024){reject(new Error('الملف كبير زيادة'));req.destroy();}chunks.push(c);});
+  req.on('end',()=>{try{resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}'));}catch{resolve({});}});
+  req.on('error',reject);});}
+function cookies(req){const o={};for(const part of(req.headers.cookie||'').split(';')){const i=part.indexOf('=');if(i>0)o[part.slice(0,i).trim()]=decodeURIComponent(part.slice(i+1).trim());}return o;}
+function tokenOf(req){return (req.headers.authorization||'').replace(/^Bearer\s+/i,'')||cookies(req).session||'';}
+function currentUser(req){const t=tokenOf(req),s=db.sessions[t];if(!s)return null;
+  if(s.exp&&s.exp<Date.now()){delete db.sessions[t];save();return null;}
+  return db.users.find(u=>u.id===(s.userId??s))||null;}
+function startSession(u){const t=crypto.randomBytes(32).toString('hex');
+  db.sessions[t]={userId:u.id,exp:Date.now()+SESSION_DAYS*864e5};save();
+  const secure=(process.env.NODE_ENV==='production'||process.env.RENDER)?' Secure;':'';
+  return{token:t,headers:{'Set-Cookie':`session=${t}; HttpOnly; Path=/; Max-Age=${SESSION_DAYS*86400}; SameSite=Lax;${secure}`}};}
+const pubUser=u=>({id:u.id,username:u.username,admin:!!u.admin});
+const num=v=>{const n=parseFloat(v);return Number.isFinite(n)?n:0;};
+const round=(n,d=3)=>Math.round(n*10**d)/10**d;
+
+/* التكعيب: خرسانة = طول×عرض×ارتفاع×عدد (م³)
+   شدات: قواعد/رقاب/ميدا/عمود = جوانب 2×(طول+عرض)×ارتفاع×عدد (م²)
+          سقف = بطن السقف طول×عرض×عدد (م²) — ويمكن تجاوزها يدويًا بحقل formwork */
+function calcRow(r){const L=num(r.length),W=num(r.width),H=num(r.height),C=num(r.count)||1;
+  const autoForm=r.element==='سقف'?L*W*C:2*(L+W)*H*C;
+  return{concrete:round(L*W*H*C),
+    formwork:(r.formwork!==undefined&&r.formwork!==null&&r.formwork!=='')?round(num(r.formwork)):round(autoForm)};}
+function normRow(b,by){const r={id:b.id||uid(),siteId:+b.siteId||0,building:String(b.building||'').trim(),
+  element:ELEMENTS.includes(b.element)?b.element:'قواعد',label:String(b.label||'').trim(),
+  length:num(b.length),width:num(b.width),height:num(b.height),count:num(b.count)||1,
+  needsReview:!!b.needsReview,note:String(b.note||''),by:by||b.by||'',at:b.at||new Date().toISOString()};
+  if(b.formwork!==undefined&&b.formwork!==null&&b.formwork!=='')r.formwork=num(b.formwork);
+  return Object.assign(r,calcRow(r));}
+function totals(rows){const t={rows:rows.length,concrete:0,formwork:0,needsReview:0,byElement:{},byBuilding:{},bySite:{}};
+  for(const r of rows){t.concrete+=r.concrete;t.formwork+=r.formwork;if(r.needsReview)t.needsReview++;
+    for(const[key,bucket]of[[r.element,t.byElement],[r.building||'(بدون مبنى)',t.byBuilding],[String(r.siteId),t.bySite]]){
+      bucket[key]=bucket[key]||{rows:0,concrete:0,formwork:0};bucket[key].rows++;
+      bucket[key].concrete=round(bucket[key].concrete+r.concrete);bucket[key].formwork=round(bucket[key].formwork+r.formwork);}}
+  t.concrete=round(t.concrete);t.formwork=round(t.formwork);return t;}
+function ensureBuilding(siteId,name){name=String(name||'').trim();if(!name||!siteId)return;
+  if(!db.buildings.find(b=>b.siteId===+siteId&&b.name===name))db.buildings.push({id:uid(),siteId:+siteId,name});}
+
+/* ---------- توليد Excel (XLSX) من السيرفر بدون مكتبات: ZIP بطريقة STORE ---------- */
+const CRC_TABLE=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(buf){let c=0xFFFFFFFF;for(const b of buf)c=CRC_TABLE[(c^b)&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function zipStore(files){const locals=[],centrals=[];let offset=0;
+  for(const{name,data}of files){const nameBuf=Buffer.from(name),crc=crc32(data);
+    const lh=Buffer.alloc(30);lh.writeUInt32LE(0x04034b50,0);lh.writeUInt16LE(20,4);lh.writeUInt16LE(0x0800,6);
+    lh.writeUInt32LE(crc,14);lh.writeUInt32LE(data.length,18);lh.writeUInt32LE(data.length,22);lh.writeUInt16LE(nameBuf.length,26);
+    locals.push(lh,nameBuf,data);
+    const ch=Buffer.alloc(46);ch.writeUInt32LE(0x02014b50,0);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(0x0800,8);
+    ch.writeUInt32LE(crc,16);ch.writeUInt32LE(data.length,20);ch.writeUInt32LE(data.length,24);ch.writeUInt16LE(nameBuf.length,28);
+    ch.writeUInt32LE(offset,42);centrals.push(ch,nameBuf);offset+=30+nameBuf.length+data.length;}
+  const central=Buffer.concat(centrals),end=Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(files.length,8);end.writeUInt16LE(files.length,10);
+  end.writeUInt32LE(central.length,12);end.writeUInt32LE(offset,16);
+  return Buffer.concat([...locals,central,end]);}
+const xmlEsc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
+function makeXlsx(rows){ // rows: مصفوفة صفوف، كل خلية نص أو رقم
+  const colName=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-m-1)/26;}return s;};
+  const sheetRows=rows.map((r,ri)=>'<row r="'+(ri+1)+'">'+r.map((c,ci)=>{
+    const ref=colName(ci)+(ri+1);
+    return typeof c==='number'?`<c r="${ref}"><v>${c}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(c)}</t></is></c>`;
+  }).join('')+'</row>').join('');
+  const files=[
+    {name:'[Content_Types].xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')},
+    {name:'_rels/.rels',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')},
+    {name:'xl/workbook.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="حصر الكميات" sheetId="1" r:id="rId1"/></sheets></workbook>')},
+    {name:'xl/_rels/workbook.xml.rels',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')},
+    {name:'xl/worksheets/sheet1.xml',data:Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><sheetData>'+sheetRows+'</sheetData></worksheet>')}];
+  return zipStore(files);}
+function takeoffTable(rows){const siteName=id=>(db.sites.find(s=>s.id===+id)||{}).name||'';
+  const head=['الموقع','المبنى','العنصر','الوصف','الطول (م)','العرض (م)','الارتفاع (م)','العدد','خرسانة (م³)','شدات (م²)','يحتاج مراجعة','ملاحظة','بواسطة'];
+  const body=rows.map(r=>[siteName(r.siteId),r.building,r.element,r.label,r.length,r.width,r.height,r.count,
+    r.concrete,r.formwork,r.needsReview?'نعم':'',r.note,r.by]);
+  const t=totals(rows);
+  body.push([]);body.push(['الإجمالي','','','','','','','',t.concrete,t.formwork,t.needsReview+' سطر للمراجعة','','']);
+  for(const el of ELEMENTS)if(t.byElement[el])body.push(['إجمالي '+el,'','','','','','','',t.byElement[el].concrete,t.byElement[el].formwork,'','','']);
+  return[head,...body];}
+
+/* ---------- API ---------- */
+async function api(req,res,url){
+  const p=url.pathname, method=req.method;
+  if(p==='/api/health')return send(res,200,{ok:true,storage:pgPool?'postgres':(process.env.DATA_DIR?'data-dir':'local-file'),
+    users:db.users.length,drawings:db.drawings.length,time:new Date().toISOString()});
+  const b=(method==='POST'||method==='PUT')?await readBody(req):{};
+
+  if(p==='/api/register'&&method==='POST'){
+    const username=String(b.username||b.identifier||b.email||'').trim();
+    if(username.length<2)return send(res,400,{error:'اكتب اسم المستخدم أو الإيميل'});
+    if(!b.password||String(b.password).length<6)return send(res,400,{error:'كلمة المرور 6 حروف على الأقل'});
+    if(b.confirmPassword!==undefined&&b.password!==b.confirmPassword)
+      return send(res,400,{error:'كلمة المرور وتأكيدها مش متطابقين'});
+    if(db.users.find(u=>u.username.toLowerCase()===username.toLowerCase()))
+      return send(res,400,{error:'الاسم ده مسجل قبل كده — سجّل دخول'});
+    const salt=crypto.randomBytes(16).toString('hex');
+    const u={id:uid(),username,salt,pass:hash(b.password,salt),admin:db.users.length===0,at:new Date().toISOString()};
+    db.users.push(u);const s=startSession(u);
+    return send(res,201,{token:s.token,...pubUser(u)},s.headers);
   }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', ihdr), pngChunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), pngChunk('IEND', Buffer.alloc(0))]);
-}
-const ICONS = { '/icon-192.png': iconPng(192), '/icon-512.png': iconPng(512) };
-
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.pdf': 'application/pdf' };
-
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (ICONS[url.pathname]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }); return res.end(ICONS[url.pathname]); }
-
-  if (url.pathname.startsWith('/api/')) {
-    const b = req.method === 'POST' ? await body(req) : {};
-
-    if (url.pathname === '/api/register' && req.method === 'POST') {
-      const username = String(b.username || '').trim();
-      const password = String(b.password || '');
-      if (!username) return send(res, 400, { error: 'اكتب الإيميل أو اسم المستخدم' });
-      if (password.length < 4) return send(res, 400, { error: 'كلمة المرور قصيرة، اكتب 4 أحرف على الأقل' });
-      if (password !== String(b.confirmPassword || '')) return send(res, 400, { error: 'كلمتا المرور غير متطابقتين' });
-      if (findUser(username)) return send(res, 400, { error: 'اسم المستخدم موجود، سجل الدخول بدل إنشاء حساب' });
-      const salt = crypto.randomBytes(16).toString('hex');
-      const user = { id: Date.now(), username, salt, pass: hash(password, salt), admin: db.users.length === 0 };
-      db.users.push(user); save();
-      return send(res, 201, { ok: true, username: user.username, admin: user.admin, message: 'تم إنشاء الحساب بنجاح، سجل الدخول الآن' });
-    }
-
-    if (url.pathname === '/api/login' && req.method === 'POST') {
-      const user = findUser(b.username);
-      if (!user || hash(String(b.password || ''), user.salt) !== user.pass) return send(res, 401, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
-      const remember = b.remember !== false;
-      const token = crypto.randomBytes(32).toString('hex');
-      const expiresAt = Date.now() + SESSION_MS;
-      db.sessions[token] = { userId: user.id, expiresAt, remember }; save();
-      return send(res, 200, { token, username: user.username, admin: user.admin, expiresAt, sessionDays: SESSION_DAYS }, { 'Set-Cookie': sessionCookie(token, remember) });
-    }
-
-    if (url.pathname === '/api/logout' && req.method === 'POST') {
-      delete db.sessions[sessionToken(req)]; save();
-      return send(res, 200, { ok: true }, { 'Set-Cookie': 'session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
-    }
-
-    const user = currentUser(req);
-    if (!user) return send(res, 401, { error: 'سجل الدخول الأول' });
-
-    if (url.pathname === '/api/state') {
-      const token = sessionToken(req);
-      const session = db.sessions[token];
-      let headers = {};
-      if (session && typeof session === 'object' && session.remember) { session.expiresAt = Date.now() + SESSION_MS; save(); headers = { 'Set-Cookie': sessionCookie(token, true) }; }
-      return send(res, 200, {
-        sites: db.sites, drawings: db.drawings, sheets: db.sheets, messages: db.messages,
-        reports: db.reports, warehouse: db.warehouse,
-        members: db.users.map(u => ({ username: u.username, admin: !!u.admin })),
-        username: user.username, admin: user.admin
-      }, headers);
-    }
-
-    if (url.pathname === '/api/message' && req.method === 'POST') {
-      const text = String(b.text || '').trim();
-      if (!text) return send(res, 400, { error: 'اكتب الرسالة الأول' });
-      const message = { id: Date.now(), room: ['work', 'group', 'private'].includes(b.room) ? b.room : 'group', to: String(b.to || ''), text, by: user.username, at: new Date().toISOString() };
-      db.messages.push(message); save();
-      return send(res, 201, message);
-    }
-
-    if (url.pathname === '/api/report' && req.method === 'POST') {
-      const report = { id: Date.now(), type: b.type === 'problem' ? 'problem' : 'tamam', siteId: +b.siteId || null, building: String(b.building || ''), note: String(b.note || ''), by: user.username, at: new Date().toISOString() };
-      db.reports.push(report); save();
-      return send(res, 201, report);
-    }
-
-    if (url.pathname === '/api/warehouse' && req.method === 'POST') {
-      const name = String(b.name || '').trim();
-      if (!name) return send(res, 400, { error: 'اكتب اسم الصنف' });
-      const item = { id: Date.now(), name, qty: +b.qty || 0, unit: String(b.unit || ''), location: String(b.location || ''), by: user.username, at: new Date().toISOString() };
-      db.warehouse.push(item); save();
-      return send(res, 201, item);
-    }
-
-    if (url.pathname === '/api/upload' && req.method === 'POST') {
-      const buf = Buffer.from(b.dataBase64 || '', 'base64');
-      if (!buf.length) return send(res, 400, { error: 'ملف فاضي' });
-      const safe = path.basename(b.fileName || 'drawing').replace(/[^\w.\- ]/g, '_');
-      const stored = Date.now() + '-' + safe;
-      fs.writeFileSync(path.join(UPLOADS, stored), buf);
-      const drawing = { id: Date.now(), siteId: +b.siteId, building: String(b.building || ''), band: String(b.band || 'إنشائي'), kind: b.kind === 'highlight' ? 'highlight' : 'drawing', fileName: b.fileName || safe, stored, size: buf.length, by: user.username, at: new Date().toISOString() };
-      db.drawings.push(drawing); save();
-      return send(res, 201, drawing);
-    }
-
-    const download = url.pathname.match(/^\/api\/drawings\/(\d+)\/download$/);
-    if (download && req.method === 'GET') {
-      const drawing = db.drawings.find(d => d.id === +download[1]);
-      const filePath = drawing && path.join(UPLOADS, path.basename(drawing.stored || ''));
-      if (!drawing || !fs.existsSync(filePath)) return send(res, 404, { error: 'الملف مش موجود' });
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(drawing.fileName) });
-      return fs.createReadStream(filePath).pipe(res);
-    }
-
-    if (url.pathname === '/api/sheet' && req.method === 'POST') {
-      const sheet = { id: Date.now(), siteId: +b.siteId, building: String(b.building || ''), element: String(b.element || ''), qty: +b.qty || 0, unit: String(b.unit || ''), by: user.username, at: new Date().toISOString() };
-      db.sheets.push(sheet); save();
-      return send(res, 201, sheet);
-    }
-
-    return send(res, 404, { error: 'مش موجود' });
+  if(p==='/api/login'&&method==='POST'){
+    const username=String(b.username||b.identifier||b.email||'').trim();
+    const u=db.users.find(x=>x.username.toLowerCase()===username.toLowerCase());
+    if(!u||hash(b.password||'',u.salt)!==u.pass)return send(res,401,{error:'اسم المستخدم أو كلمة المرور غير صحيحة'});
+    const s=startSession(u);return send(res,200,{token:s.token,...pubUser(u)},s.headers);
   }
+  const u=currentUser(req);
+  if(!u)return send(res,401,{error:'سجّل الدخول الأول'});
+  if(p==='/api/logout'&&method==='POST'){delete db.sessions[tokenOf(req)];save();
+    return send(res,200,{ok:true},{'Set-Cookie':'session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax'});}
+  if(p==='/api/me')return send(res,200,pubUser(u));
+  if(p==='/api/state')return send(res,200,{...pubUser(u),sites:db.sites,buildings:db.buildings,
+    elements:ELEMENTS,drawings:db.drawings,takeoff:db.takeoff,totals:totals(db.takeoff),
+    attendance:db.attendance.slice(-200),warehouse:db.warehouse});
 
-  const file = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
-  const filePath = path.join(PUBLIC, file);
-  if (!filePath.startsWith(PUBLIC) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('404'); }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
-  fs.createReadStream(filePath).pipe(res);
-}).listen(PORT, () => console.log('Mohamed Elsayed System on', PORT));
+  if(p==='/api/buildings'&&method==='POST'){ensureBuilding(+b.siteId,b.name);save();
+    return send(res,201,db.buildings.filter(x=>x.siteId===+b.siteId));}
+
+  /* المخططات */
+  if(p==='/api/upload'&&method==='POST'){
+    const fileName=String(b.fileName||'drawing'),ext=path.extname(fileName).toLowerCase();
+    if(!ALLOWED_EXT.includes(ext))return send(res,400,{error:'المسموح مخططات بس: DWG / PDF / ZIP / DXF — الصور لأ'});
+    const buf=Buffer.from(b.dataBase64||'','base64');
+    if(!buf.length)return send(res,400,{error:'ملف فاضي'});
+    if(buf.length>60*1024*1024)return send(res,400,{error:'الملف أكبر من 60MB'});
+    const safe=path.basename(fileName).replace(/[^\w.\- ]/g,'_');
+    const stored=uid()+'-'+safe;
+    await storeFile(stored,buf);
+    const d={id:uid(),siteId:+b.siteId||0,building:String(b.building||'').trim(),
+      band:String(b.band||'إنشائي').trim(),fileName,stored,size:buf.length,by:u.username,at:new Date().toISOString()};
+    db.drawings.push(d);ensureBuilding(d.siteId,d.building);save();return send(res,201,d);
+  }
+  if(p==='/api/drawings'&&method==='GET'){
+    const q=(url.searchParams.get('q')||'').toLowerCase(),siteId=url.searchParams.get('siteId');
+    let list=db.drawings;
+    if(siteId)list=list.filter(d=>d.siteId===+siteId);
+    if(q)list=list.filter(d=>(d.fileName+' '+d.building+' '+d.band+' '+d.by).toLowerCase().includes(q));
+    return send(res,200,list);}
+  const dl=p.match(/^\/api\/drawings\/(\d+)\/download$/);
+  if(dl&&method==='GET'){const d=db.drawings.find(x=>x.id===+dl[1]);
+    if(!d)return send(res,404,{error:'المخطط مش موجود'});
+    const buf=await readStoredFile(d.stored);
+    if(!buf)return send(res,404,{error:'ملف المخطط مش موجود على التخزين'});
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':buf.length,
+      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(d.fileName)});
+    return res.end(buf);}
+  const dd=p.match(/^\/api\/drawings\/(\d+)$/);
+  if(dd&&method==='DELETE'){const i=db.drawings.findIndex(x=>x.id===+dd[1]);
+    if(i<0)return send(res,404,{error:'مش موجود'});
+    await deleteStoredFile(db.drawings[i].stored);db.drawings.splice(i,1);save();return send(res,200,{ok:true});}
+
+  /* التكعيب */
+  if(p==='/api/takeoff'&&method==='GET'){
+    let rows=db.takeoff;const siteId=url.searchParams.get('siteId'),building=url.searchParams.get('building');
+    if(siteId)rows=rows.filter(r=>r.siteId===+siteId);
+    if(building)rows=rows.filter(r=>r.building===building);
+    return send(res,200,{rows,totals:totals(rows),elements:ELEMENTS});}
+  if(p==='/api/takeoff'&&method==='POST'){
+    if(!+b.siteId)return send(res,400,{error:'اختار الموقع'});
+    const r=normRow(b,u.username);db.takeoff.push(r);ensureBuilding(r.siteId,r.building);save();
+    return send(res,201,{row:r,totals:totals(db.takeoff.filter(x=>x.siteId===r.siteId))});}
+  const td=p.match(/^\/api\/takeoff\/(\d+)$/);
+  if(td&&(method==='PUT'||method==='DELETE')){const i=db.takeoff.findIndex(x=>x.id===+td[1]);
+    if(i<0)return send(res,404,{error:'السطر مش موجود'});
+    if(method==='DELETE'){db.takeoff.splice(i,1);save();return send(res,200,{ok:true});}
+    db.takeoff[i]=normRow({...db.takeoff[i],...b,id:db.takeoff[i].id},db.takeoff[i].by);save();
+    return send(res,200,{row:db.takeoff[i]});}
+
+  /* تصدير قوالب الحصر */
+  const exp=p.match(/^\/api\/export\/takeoff\.(csv|xlsx)$/);
+  if(exp&&method==='GET'){let rows=db.takeoff;const siteId=url.searchParams.get('siteId');
+    if(siteId)rows=rows.filter(r=>r.siteId===+siteId);
+    const table=takeoffTable(rows);
+    if(exp[1]==='csv'){const csv='﻿'+table.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+      res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8',
+        'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('حصر-الكميات.csv')});
+      return res.end(csv);}
+    const xlsx=makeXlsx(table);
+    res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Length':xlsx.length,
+      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('حصر-الكميات.xlsx')});
+    return res.end(xlsx);}
+
+  /* الشات: channel=hasr (شغل الحصر) أو group (الجماعي) */
+  if(p==='/api/chat'&&method==='GET'){const ch=url.searchParams.get('channel')||'group';
+    const after=+url.searchParams.get('after')||0;
+    return send(res,200,db.chat.filter(m=>m.channel===ch&&m.id>after).slice(-200));}
+  if(p==='/api/chat'&&method==='POST'){const text=String(b.text||'').trim();
+    if(!text)return send(res,400,{error:'رسالة فاضية'});
+    const m={id:uid(),channel:b.channel==='hasr'?'hasr':'group',text:text.slice(0,2000),
+      by:u.username,at:new Date().toISOString()};
+    db.chat.push(m);if(db.chat.length>5000)db.chat=db.chat.slice(-5000);save();return send(res,201,m);}
+
+  /* التمام الميداني */
+  if(p==='/api/attendance'&&method==='GET')return send(res,200,db.attendance.slice(-200));
+  if(p==='/api/attendance'&&method==='POST'){
+    const a={id:uid(),siteId:+b.siteId||0,date:String(b.date||new Date().toISOString().slice(0,10)),
+      present:num(b.present),absent:num(b.absent),note:String(b.note||''),by:u.username,at:new Date().toISOString()};
+    db.attendance.push(a);save();return send(res,201,a);}
+
+  /* المستودع */
+  if(p==='/api/warehouse'&&method==='GET')return send(res,200,db.warehouse);
+  if(p==='/api/warehouse'&&method==='POST'){if(!String(b.name||'').trim())return send(res,400,{error:'اكتب اسم الصنف'});
+    const w={id:uid(),name:String(b.name).trim(),qty:num(b.qty),unit:String(b.unit||'عدد'),
+      siteId:+b.siteId||0,note:String(b.note||''),by:u.username,at:new Date().toISOString()};
+    db.warehouse.push(w);save();return send(res,201,w);}
+  const wd=p.match(/^\/api\/warehouse\/(\d+)$/);
+  if(wd&&(method==='PUT'||method==='DELETE')){const i=db.warehouse.findIndex(x=>x.id===+wd[1]);
+    if(i<0)return send(res,404,{error:'الصنف مش موجود'});
+    if(method==='DELETE'){db.warehouse.splice(i,1);save();return send(res,200,{ok:true});}
+    const w=db.warehouse[i];
+    if(b.qty!==undefined)w.qty=num(b.qty);
+    if(b.delta!==undefined)w.qty=round(w.qty+num(b.delta));
+    for(const k of['name','unit','note'])if(b[k]!==undefined)w[k]=String(b[k]);
+    w.by=u.username;w.at=new Date().toISOString();save();return send(res,200,w);}
+
+  return send(res,404,{error:'مش موجود'});
+}
+
+/* ---------- الملفات الثابتة + صفحة التنزيل ---------- */
+const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
+  '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png',
+  '.svg':'image/svg+xml','.ico':'image/x-icon','.apk':'application/vnd.android.package-archive'};
+function serveStatic(req,res,url){
+  let file=url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1));
+  if(url.pathname==='/download')file='download.html';
+  const pub=path.join(ROOT,'public'),fp=path.normalize(path.join(pub,file));
+  if(!fp.startsWith(pub)||!fs.existsSync(fp)||fs.statSync(fp).isDirectory()){
+    if(url.pathname==='/app.apk'){res.writeHead(404,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end('<meta charset="utf-8"><div dir="rtl" style="font-family:system-ui;padding:24px">ملف البرنامج (APK) لسه ما اترفعش. <a href="/download">ارجع لصفحة التنزيل</a></div>');}
+    res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});return res.end('404 — الصفحة مش موجودة');}
+  const headers={'Content-Type':MIME[path.extname(fp).toLowerCase()]||'application/octet-stream'};
+  if(file==='app.apk')headers['Content-Disposition']='attachment; filename="mohamed-elsayed-system.apk"';
+  res.writeHead(200,headers);fs.createReadStream(fp).pipe(res);
+}
+
+(async()=>{
+  await initStorage();
+  http.createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://x');
+    try{
+      if(url.pathname.startsWith('/api/'))await api(req,res,url);
+      else serveStatic(req,res,url);
+    }catch(e){console.error(e);if(!res.headersSent)send(res,500,{error:e.message||'غلطة في السيرفر'});}
+  }).listen(PORT,()=>console.log('سيستم محمد السيد شغال على المنفذ',PORT));
+})().catch(e=>{console.error('فشل التشغيل:',e);process.exit(1);});
