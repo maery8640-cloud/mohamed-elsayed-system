@@ -328,6 +328,7 @@ function serveStatic(req,res,url){
   const headers={'Content-Type':MIME[path.extname(fp).toLowerCase()]||'application/octet-stream'};
   if(['index.html','sw.js','manifest.webmanifest','download.html'].includes(file))headers['Cache-Control']='no-cache, no-store, must-revalidate';
   if(file==='app.apk')headers['Content-Disposition']='attachment; filename="mohamed-elsayed-system.apk"';
+  if(file==='app-windows.exe')headers['Content-Disposition']='attachment; filename="MohamedElsayedSystem-Setup.exe"';
   res.writeHead(200,headers);fs.createReadStream(fp).pipe(res);
 }
 
